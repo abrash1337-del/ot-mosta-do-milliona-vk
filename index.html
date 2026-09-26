@@ -1,0 +1,2621 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14161f">
+<title>От моста до миллиона</title>
+<style>
+/* ================= БАЗА ================= */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#14161f; --bg2:#1c1f2b; --bg3:#242838; --bg4:#2e3346;
+  --fg:#e9e7e0; --dim:#98a0b4; --acc:#ffb43a; --acc2:#ffd479;
+  --ok:#5fd68a; --bad:#e2564d; --line:#333a4d;
+}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--fg);
+  font-family:"Trebuchet MS",Verdana,Tahoma,system-ui,sans-serif;
+  font-size:15px; line-height:1.35;
+  -webkit-tap-highlight-color:transparent;
+  overscroll-behavior:none; user-select:none; -webkit-user-select:none;
+}
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:none;cursor:pointer}
+#app{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;min-height:100%}
+
+/* ================= ВЕРХНЯЯ ПАНЕЛЬ ================= */
+#topbar{
+  position:sticky;top:0;z-index:30;background:var(--bg2);
+  border-bottom:2px solid var(--line);
+  display:flex;gap:8px;align-items:center;padding:6px 8px;
+  padding-top:calc(6px + env(safe-area-inset-top));
+}
+.stat{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.stat .lbl{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+.stat .val{font-size:16px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#money{color:var(--acc)}
+#mps{color:var(--ok)}
+.stat.hp{flex:1 1 80px;max-width:180px}
+.hbar{height:9px;background:#0e1018;border:1px solid var(--line);border-radius:5px;overflow:hidden;margin-top:4px}
+.hbar i{display:block;height:100%;width:100%;transform-origin:left center;transform:scaleX(1);background:var(--ok);transition:transform .3s linear,background .3s}
+.ctrls{margin-left:auto;display:flex;gap:4px}
+.ctrls button{
+  width:40px;height:40px;border-radius:8px;background:var(--bg3);
+  border:1px solid var(--line);font-size:16px;display:grid;place-items:center
+}
+.ctrls button:active{background:var(--bg4)}
+
+/* ================= ОСНОВНОЕ ================= */
+main{display:flex;flex-direction:column;gap:10px;padding:10px;flex:1}
+section{background:var(--bg2);border:2px solid var(--line);border-radius:12px;padding:10px}
+
+#path{font-size:12px;color:var(--acc2);text-align:center;margin-bottom:6px;min-height:16px}
+#canvasWrap{position:relative;width:100%;border-radius:10px;overflow:hidden;border:2px solid var(--line);background:#0d0f16;cursor:pointer;touch-action:manipulation}
+#cv{display:block;width:100%;height:auto}
+#tapHint{
+  position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:12px;
+  color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;
+  animation:pulse 1.6s ease-in-out infinite
+}
+@keyframes pulse{0%,100%{opacity:.4}50%{opacity:1}}
+#loadOv{
+  position:absolute;inset:0;z-index:5;background:var(--bg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  transition:opacity .35s ease-out
+}
+#loadOv.hide{opacity:0;pointer-events:none}
+#loadTxt{font-size:13px;color:var(--dim)}
+#loadBar{width:60%;max-width:220px;height:8px;background:#0e1018;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+#loadBar i{display:block;height:100%;width:100%;transform-origin:left center;transform:scaleX(0);background:linear-gradient(90deg,var(--acc),var(--acc2));transition:transform .2s}
+.floater{
+  position:absolute;pointer-events:none;font-weight:bold;font-size:15px;
+  color:var(--acc2);text-shadow:1px 0 0 #000,-1px 0 0 #000,0 1px 0 #000,0 2px 0 #000;
+  animation:fly 900ms ease-out forwards;white-space:nowrap
+}
+@keyframes fly{
+  0%{transform:translate(-50%,0) scale(.7);opacity:0}
+  15%{transform:translate(-50%,-6px) scale(1.15);opacity:1}
+  100%{transform:translate(-50%,-52px) scale(1);opacity:0}
+}
+.floater.heal{color:var(--ok);text-shadow:1px 0 0 #000,-1px 0 0 #000,0 1px 0 #000,0 2px 0 #000}
+
+/* иконка купленного апгрейда — показывается на ЛЮБОЙ покупке (не только еда),
+   см. triggerBuyAnim/BUY_BOUNCES в JS. Тайминги пульсов (38%/64% от
+   BUY_ANIM_MS=1100мс) синхронизированы с buySquash() героя вручную по времени. */
+.buyIcon{
+  position:absolute;left:50%;top:54%;transform:translate(-50%,-50%);
+  font-size:36px;line-height:1;pointer-events:none;z-index:4;
+  filter:drop-shadow(0 3px 4px rgba(0,0,0,.5));
+  animation:buyPop 1100ms ease-out forwards
+}
+@keyframes buyPop{
+  0%   {transform:translate(-50%,-220%) scale(.4) rotate(-14deg);opacity:0}
+  14%  {transform:translate(-50%,-50%)  scale(1.25) rotate(5deg);opacity:1}
+  24%  {transform:translate(-50%,-50%)  scale(1)    rotate(0deg)}
+  38%  {transform:translate(-46%,-52%)  scale(.90)  rotate(-8deg)}
+  46%  {transform:translate(-46%,-52%)  scale(.90)  rotate(-8deg)}
+  64%  {transform:translate(-54%,-56%)  scale(.82)  rotate(8deg)}
+  72%  {transform:translate(-54%,-56%)  scale(.82)  rotate(8deg)}
+  100% {transform:translate(-50%,-95%) scale(.55) rotate(0deg);opacity:0}
+}
+/* вариант для "находок с земли" (мешок бутылок, картонка, перчатки —
+   см. pickup:true в UPGRADES): предмет поднимается СНИЗУ вверх в руку,
+   а не падает с неба, как еда — логичнее для "подобрал на улице". */
+.buyIcon.pickup{ animation-name: buyPickup }
+@keyframes buyPickup{
+  0%   {transform:translate(-50%,90%)   scale(.5) rotate(12deg);opacity:0}
+  18%  {transform:translate(-50%,-16%)  scale(1.2) rotate(-6deg);opacity:1}
+  30%  {transform:translate(-50%,-50%)  scale(1)    rotate(0deg)}
+  46%  {transform:translate(-46%,-56%)  scale(.90)  rotate(-8deg)}
+  54%  {transform:translate(-46%,-56%)  scale(.90)  rotate(-8deg)}
+  70%  {transform:translate(-54%,-60%)  scale(.82)  rotate(8deg)}
+  78%  {transform:translate(-54%,-60%)  scale(.82)  rotate(8deg)}
+  100% {transform:translate(-50%,-95%) scale(.55) rotate(0deg);opacity:0}
+}
+#goal{margin-top:8px;font-size:12px;color:var(--dim)}
+#goalBar{height:8px;background:#0e1018;border:1px solid var(--line);border-radius:5px;overflow:hidden;margin-top:4px}
+#goalBar i{display:block;height:100%;width:100%;transform-origin:left center;transform:scaleX(0);background:linear-gradient(90deg,var(--acc),var(--acc2));transition:transform .35s}
+
+/* ================= ВКЛАДКИ ================= */
+#tabs{display:flex;gap:6px;margin-bottom:8px}
+#tabs button{
+  flex:1;padding:12px 4px;border-radius:8px;background:var(--bg3);
+  border:1px solid var(--line);font-size:13px;color:var(--dim)
+}
+#tabs button.on{background:var(--acc);color:#1a1204;font-weight:bold;border-color:var(--acc)}
+.tabc{display:none}
+.tabc.on{display:block}
+
+/* ================= АПГРЕЙДЫ ================= */
+.grp{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin:12px 0 6px;border-bottom:1px solid var(--line);padding-bottom:3px}
+.grp:first-child{margin-top:0}
+.up{
+  display:flex;gap:8px;align-items:center;padding:8px;margin-bottom:6px;
+  background:var(--bg3);border:1px solid var(--line);border-radius:10px;
+  transition:background .12s,border-color .12s
+}
+.up.can{border-color:#5f7a45;background:#232b23}
+.up.maxed{opacity:.5}
+.up .ic{font-size:22px;width:30px;text-align:center;flex:0 0 30px}
+.up .body{flex:1;min-width:0}
+.up .nm{font-size:14px;font-weight:bold}
+.up .nm i{font-style:normal;font-size:11px;color:var(--acc);font-weight:normal}
+.up .ds{font-size:11.5px;color:var(--dim)}
+.up .buy{
+  flex:0 0 auto;padding:8px 10px;border-radius:8px;font-size:12.5px;font-weight:bold;
+  background:var(--bg4);border:1px solid var(--line);color:var(--dim);white-space:nowrap;min-width:78px;min-height:42px;text-align:center
+}
+.up.can .buy{background:var(--acc);color:#1a1204;border-color:var(--acc2)}
+.up.can .buy:active{transform:translateY(1px)}
+.empty{color:var(--dim);font-size:13px;text-align:center;padding:20px 10px}
+
+/* ================= ДОСТИЖЕНИЯ / ФИНАЛЫ ================= */
+.ach,.endc{display:flex;gap:8px;align-items:center;padding:7px 8px;margin-bottom:5px;background:var(--bg3);border:1px solid var(--line);border-radius:10px;opacity:.42}
+.ach.got,.endc.got{opacity:1;border-color:var(--acc);background:#2b2718}
+.ach .ic,.endc .ic{font-size:20px;width:28px;text-align:center;flex:0 0 28px}
+.ach .nm,.endc .nm{font-size:13.5px;font-weight:bold}
+.ach .ds,.endc .ds{font-size:11.5px;color:var(--dim)}
+#endHead{font-size:12px;color:var(--dim);margin-bottom:8px}
+
+/* ================= МОДАЛКИ ================= */
+.ov{
+  position:fixed;inset:0;z-index:60;background:rgba(8,9,14,.88);
+  display:flex;align-items:center;justify-content:center;padding:14px;
+  animation:fade .2s ease-out
+}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.ov.hide{display:none}
+.box{
+  width:100%;max-width:470px;max-height:92vh;overflow:auto;
+  background:var(--bg2);border:2px solid var(--acc);border-radius:14px;padding:14px;
+  box-shadow:0 12px 40px rgba(0,0,0,.6);animation:pop .25s cubic-bezier(.22,1,.36,1)
+}
+@keyframes pop{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}
+.modalImg{display:block;width:96px;height:96px;margin:0 auto 8px;object-fit:contain}
+.modalImg + h2{text-align:center}
+.box h2{font-size:19px;color:var(--acc);margin-bottom:4px}
+.box .sub{font-size:12px;color:var(--dim);margin-bottom:10px}
+.box p{font-size:14px;margin-bottom:12px;color:#d6d3ca}
+.opt{
+  display:flex;gap:9px;align-items:center;width:100%;text-align:left;
+  padding:12px 10px;min-height:52px;margin-bottom:7px;background:var(--bg3);
+  border:1px solid var(--line);border-radius:10px
+}
+.opt:active{background:var(--bg4)}
+.opt.secret{border-color:#a45cff;background:#241a35}
+.opt .ic{font-size:22px;flex:0 0 26px;text-align:center}
+.opt .nm{font-size:14px;font-weight:bold}
+.opt .ds{font-size:11.5px;color:var(--dim)}
+.btn{
+  display:block;width:100%;padding:11px;border-radius:10px;font-weight:bold;font-size:15px;
+  background:var(--acc);color:#1a1204;margin-top:8px;border:1px solid var(--acc2)
+}
+.btn.ghost{background:var(--bg3);color:var(--fg);border-color:var(--line)}
+.btn.danger{background:var(--bad);color:#fff;border-color:#ff8a80}
+.btn:active{transform:translateY(1px)}
+
+/* ================= ЭКРАН ФИНАЛА ================= */
+#endOv .box{max-width:520px;text-align:center;border-color:var(--acc2)}
+#endCv{width:100%;max-width:330px;margin:0 auto 10px;display:block;border-radius:10px;border:2px solid var(--line)}
+#endTitle{font-size:23px;color:var(--acc);margin-bottom:2px;line-height:1.2}
+#endKind{font-size:11px;color:var(--dim);letter-spacing:2px;text-transform:uppercase;margin-bottom:6px}
+#endText{font-size:14px;color:#d6d3ca;margin:10px 0 12px;text-align:left}
+#endStats{
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;
+  font-size:13px;text-align:left
+}
+#endStats div{background:var(--bg3);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+#endStats span{display:block;color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:.5px}
+#endPath{font-size:12px;color:var(--acc2)}
+
+/* ================= ТОСТЫ ================= */
+#toasts{position:fixed;left:0;right:0;bottom:14px;z-index:70;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.toast{
+  background:var(--bg4);border:2px solid var(--acc);border-radius:10px;
+  padding:8px 14px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.5);
+  animation:toast 3.2s ease-out forwards;max-width:90vw;text-align:center
+}
+.toast b{color:var(--acc)}
+@keyframes toast{
+  0%{transform:translateY(20px);opacity:0}
+  10%,80%{transform:translateY(0);opacity:1}
+  100%{transform:translateY(-10px);opacity:0}
+}
+
+/* ================= ДЕСКТОП ================= */
+@media(min-width:840px){
+  main{flex-direction:row;align-items:flex-start}
+  #scene{flex:1 1 52%;position:sticky;top:64px}
+  #panel{flex:1 1 48%;max-height:calc(100vh - 80px);overflow-y:auto}
+}
+@media(max-width:400px){
+  .stat .val{font-size:14px}
+  .up .ic{font-size:19px;width:24px;flex:0 0 24px}
+  .up .buy{min-width:70px;padding:8px 6px;font-size:11.5px}
+}
+</style>
+  <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+</head>
+<body>
+<div id="app">
+
+  <header id="topbar">
+    <div class="stat"><span class="lbl">Деньги</span><span class="val" id="money">0 ₽</span></div>
+    <div class="stat"><span class="lbl">Доход</span><span class="val" id="mps">0 ₽/с</span></div>
+    <div class="stat hp">
+      <span class="lbl">Здоровье <b id="hval">100</b></span>
+      <div class="hbar"><i id="hfill"></i></div>
+    </div>
+    <div class="ctrls">
+      <button id="btnSound" title="Звук">🔊</button>
+      <button id="btnMenu" title="Меню">☰</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="scene">
+      <div id="path">Под мостом. Начало пути.</div>
+      <div id="canvasWrap">
+        <canvas id="cv" width="960" height="720"></canvas>
+        <div id="tapHint">Тапай по герою — это твой заработок</div>
+        <div id="loadOv">
+          <div id="loadTxt">Загрузка… 0%</div>
+          <div id="loadBar"><i></i></div>
+        </div>
+      </div>
+      <div id="goal">
+        <span id="goalText">Собери мелочь на первый шаг</span>
+        <div id="goalBar"><i></i></div>
+      </div>
+    </section>
+
+    <section id="panel">
+      <nav id="tabs">
+        <button data-t="up" class="on">Апгрейды</button>
+        <button data-t="ach">Достижения</button>
+        <button data-t="end">Финалы</button>
+      </nav>
+      <div id="tab-up" class="tabc on"></div>
+      <div id="tab-ach" class="tabc"></div>
+      <div id="tab-end" class="tabc"></div>
+    </section>
+  </main>
+
+</div>
+
+<div id="modalOv" class="ov hide"><div class="box" id="modalBox"></div></div>
+
+<div id="endOv" class="ov hide"><div class="box">
+  <canvas id="endCv" width="960" height="720"></canvas>
+  <div id="endKind">Концовка</div>
+  <h1 id="endTitle">—</h1>
+  <div id="endPath"></div>
+  <div id="endText"></div>
+  <div id="endStats"></div>
+  <button class="btn" id="endRestart">Начать заново</button>
+  <button class="btn ghost" id="endGallery">Посмотреть все финалы</button>
+</div></div>
+
+<div id="toasts"></div>
+
+<script>
+"use strict";
+/* =========================================================================
+   СИМУЛЯТОР БОМЖА — idle/clicker
+   Один файл, без внешних зависимостей и сетевых запросов.
+   Структура файла:
+     1) CONFIG      — вся балансировка
+     2) DATA        — апгрейды, ветки, концовки, события, достижения
+     3) STATE       — состояние + сохранение в localStorage
+     4) AUDIO       — Web Audio API
+     5) ART         — пиксель-арт на canvas
+     6) UI          — панели, вкладки, модалки
+     7) LOOP        — игровой цикл и запуск
+   ========================================================================= */
+
+/* =========================================================================
+   1) CONFIG — вся балансировка в одном месте
+   ========================================================================= */
+const CONFIG = {
+  saveKey: 'bomzhsim_save_v1',   // прогресс текущего забега
+  metaKey: 'bomzhsim_meta_v1',   // достижения, открытые финалы, настройки
+
+  baseClick: 1,                  // рублей за клик на старте
+  costGrowth: 1.15,              // cost = base * 1.15 ^ куплено
+  tickMs: 1000,                  // тик пассивного дохода
+  autosaveSec: 8,
+
+  health: {
+    max: 100,
+    decayPerSec: 0.22,           // без тёплых вещей ~7.5 минут до нуля
+    lowWarn: 25,
+    idleGraceSec: 20,            // первые секунды здоровье не падает
+    // за время оффлайна здоровье проседает, но не превращается в смертный приговор
+    offlineMaxLoss: 40,          // максимум потери за любое отсутствие
+    offlineFloor: 25             // ниже этого оффлайн здоровье не опустит
+  },
+
+  // пороги дерева прогрессии — подобраны через симуляцию "жадного бота"
+  // (tools нет, считалось скриптом на CONFIG+UPGRADES): раньше весь прогон
+  // от старта до финала занимал ~2-3 минуты даже без спама кликов — почти
+  // весь контент (события, ачивки) физически не успевал показаться.
+  forks: {
+    direction: 6000,             // всего заработано -> первая развилка
+    sub: 1000000,                 // заработано внутри направления -> вторая
+    ending: 150000000            // заработано внутри под-ветки -> финал
+  },
+  // множители дохода за прохождение развилок — тоже снижены (были x4/x8=x32
+  // суммарно): это БЕСПЛАТНЫЙ прирост дохода, главный разгонщик "снежного
+  // кома" — рост стоимости апгрейдов (costGrowth) с ним просто не справлялся
+  mult: { direction: 2, sub: 2.5 },
+
+  // было {45,40,80} — игрок: "события слишком часто выпадают" (подтверждено:
+  // одно и то же событие о коте успело выпасть 4 раза за пару минут игры).
+  // Гибридный фикс (сам игрок предложил и то, и то): интервал заметно
+  // увеличен (было ~40-80с, среднее ~60с -> теперь ~110-190с, среднее 150с),
+  // ПЛЮС в maybeEvent() добавлен запрет на повтор ПОСЛЕДНЕГО события подряд
+  // (S.lastEventId) — раньше при исчерпании пула "непросмотренных" событий
+  // выбор шёл по всему пулу без всякой памяти, отсюда и повторы одного и
+  // того же события несколько раз кряду при небольшом пуле (14 base-событий).
+  events: { firstSec: 60, minSec: 110, maxSec: 190 },
+
+  offline: { capHours: 6, efficiency: 0.5, minSec: 60 },
+
+  secret: { money: 1e12 },       // абсурдная сумма -> секретный финал
+
+  ads: { interstitialEverySec: 240 } // заглушка под Yandex SDK
+};
+
+/* =========================================================================
+   2) DATA
+   ========================================================================= */
+
+/* ---- Апгрейды -----------------------------------------------------------
+   t: 'click'   +v к клику
+      'passive' +v в секунду
+      'mult'    x v ко всему доходу
+      'warm'    расход здоровья x v (меньше 1 = лучше)
+      'heal'    мгновенно +v здоровья (покупается многократно)
+   s: 'base' | id направления | id под-ветки
+
+   Игрок: "апгрейды должны быть показаны [визуально] ... это все
+   единоразовые вещи, иначе зачем две и более гитары? такое правило
+   применимо ко всем апгрейдам на всех уровнях" — max:1 добавлен КАЖДОМУ
+   апгрейду в этом массиве, кроме 'food' (единственное намеренное
+   исключение: расходуемый heal-предмет, покупается многократно по
+   смыслу — здоровье не "прибито гвоздями", как остальные вещи).
+   Визуальное представление (sceneprop при покупке) — см.
+   SCENEPROP_FOR_UP ниже; раскатывается по направлениям постепенно
+   (см. комментарии там, что уже сделано и что ещё в очереди).
+------------------------------------------------------------------------- */
+const UPGRADES = [
+  // --- дно ---
+  // "уличный доход" (сбор бутылок и т.п.) — устаревает, как только выбрано
+  // направление жизни: работая по найму, никто больше не собирает бутылки.
+  // obsolete:true скрывает апгрейд из списка после выбора S.dir (см.
+  // visibleUpgrades/buildUpgrades), но уже купленный эффект остаётся навсегда.
+  // pickup:true — находка с земли: иконка анимации поднимается СНИЗУ вверх
+  // (см. .buyIcon.pickup/@keyframes buyPickup), а не падает сверху как еда —
+  // логичнее для "подобрал на улице". ic бутылки был 🍾 (шампанское, попап-
+  // атрибутика) — не читалось как "собираю бутылки", заменил на 🍶.
+  // Игрок: одноразовые уличные вещи (мешок/табличка/перчатки/напарник/
+  // тележка/пёс/пуховик) должны покупаться РОВНО ОДИН РАЗ (max:1) и не
+  // переноситься на другие направления — obsolete:true уже прятало их из
+  // магазина/с персонажа после выбора S.dir, но без max:1 их можно было
+  // докупать несколько раз ДО этого выбора, что не вяжется с "предмет
+  // одноразовый". Добавлен max:1 всем семи.
+  {id:'bottle', s:'base', ic:'🍶', n:'Мешок для бутылок',   d:'+1 ₽ за клик',            cost:15,   t:'click',   v:1, obsolete:true, pickup:true, max:1},
+  {id:'sign',   s:'base', ic:'🪧', n:'Картонка «Помогите»',  d:'+4 ₽ за клик',            cost:120,  t:'click',   v:4, obsolete:true, pickup:true, max:1},
+  {id:'gloves', s:'base', ic:'🧤', n:'Рабочие перчатки',     d:'+12 ₽ за клик',           cost:700,  t:'click',   v:12, obsolete:true, pickup:true, max:1},
+  {id:'buddy',  s:'base', ic:'🧍', n:'Напарник-сборщик',     d:'+1 ₽/сек',                cost:60,   t:'passive', v:1, obsolete:true, max:1},
+  {id:'cart',   s:'base', ic:'🛒', n:'Тележка на колёсиках', d:'+7 ₽/сек',                cost:500,  t:'passive', v:7, obsolete:true, max:1},
+  {id:'dog',    s:'base', ic:'🐕', n:'Пёс Барбос',           d:'+25 ₽/сек и охрана',      cost:2600, t:'passive', v:25, obsolete:true, max:1},
+  // еда — НЕ устаревает и без max: это единственный heal-источник вне
+  // направлений, здоровье нужно контролировать весь забег.
+  {id:'food',   s:'base', ic:'🌯', n:'Горячая шаурма',       d:'+35 здоровья сразу',      cost:30,   t:'heal',    v:35, g:1.22},
+  // Игрок: "пуховик удалим, неудачный апгрейд, вместо него костёр, который
+  // при покупке появляется справа" — тот же warm-эффект (-22% расход
+  // здоровья), obsolete:true+max:1, но это больше НЕ надетая на персонажа
+  // вещь (не в EQUIP_FOR_UP) — это sceneprop (см. SCENEPROP_FOR_UP,
+  // prop_bonfire в render_sceneprops.py), сцена 'bridge', появляется справа
+  // от персонажа. Как и раньше: obsolete/max влияют только на видимость/
+  // повторную покупку — сам эффект действует всю игру (recalc() не
+  // проверяет obsolete).
+  {id:'bonfire', s:'base', ic:'🔥', n:'Костёр',              d:'-22% расход здоровья',    cost:260,  t:'warm',    v:0.78, obsolete:true, max:1},
+  // Игрок: "найденный кошелёк должен быть только на уровне под мостом, с
+  // остальных уровней удали его" — добавлен obsolete:true (пропадает из
+  // магазина и с фона после выбора направления, как и остальные уличные
+  // вещи), а сам эффект x2 дополнительно отключён в recalc() при S.dir —
+  // раньше был единственным исключением "эффект остаётся навсегда", теперь
+  // это уже не так, по прямой просьбе именно для кошелька.
+  {id:'wallet', s:'base', ic:'🍀', n:'Найденный кошелёк',    d:'x2 ко всему доходу',      cost:1800, t:'mult',    v:2, max:2, obsolete:true},
+
+  // Игрок: "добавь больше разнообразных апгрейдов а то уровни быстро
+  // проходятся" — после мульт-вехи (j5/c5/b5/s5/h5/l5, ~90-96к) следующая
+  // покупка была уже сама развилка (forks.sub=1 000 000) — разрыв ~10x
+  // без единой новой карточки в магазине, только ожидание циферок. Добавлены
+  // ещё 2 карточки на направление (passive + click, ~230к и ~600-625к),
+  // без obsolete/big — это обычные карьерные апгрейды, а не одноразовые
+  // уличные вещи (см. правило про obsolete/max:1 выше) и не большая веха.
+  // --- 1. Наёмный труд ---
+  {id:'j1', s:'job', ic:'📋', n:'Трудовая книжка',        d:'+30 ₽ за клик',   cost:900,   t:'click',   v:30, max:1},
+  {id:'j2', s:'job', ic:'☕', n:'Кофемашина в офисе',     d:'+45 ₽/сек',       cost:2200,  t:'passive', v:45, max:1},
+  {id:'j3', s:'job', ic:'🚌', n:'Проездной на год',       d:'+170 ₽/сек',      cost:13000, t:'passive', v:170, max:1},
+  {id:'j4', s:'job', ic:'💼', n:'Повышение до старшего',  d:'+700 ₽ за клик',  cost:34000, t:'click',   v:700, big:true, max:1},
+  {id:'j5', s:'job', ic:'🏅', n:'Премия за выслугу лет',  d:'x3 ко всему доходу', cost:90000, t:'mult', v:3, max:1},
+  {id:'j6', s:'job', ic:'🗂️', n:'Свой отдел',            d:'+5 800 ₽/сек',    cost:230000, t:'passive', v:5800, max:1},
+  {id:'j7', s:'job', ic:'📊', n:'Бонус акциями',          d:'+11 500 ₽ за клик', cost:600000, t:'click', v:11500, max:1},
+
+  // --- 2. Криминал ---
+  {id:'c1', s:'crime', ic:'🃏', n:'Напёрстки на вокзале', d:'+34 ₽ за клик',   cost:950,   t:'click',   v:34, max:1},
+  {id:'c2', s:'crime', ic:'🔧', n:'Гараж-разборка',       d:'+55 ₽/сек',       cost:2400,  t:'passive', v:55, max:1},
+  {id:'c3', s:'crime', ic:'🕶️', n:'Смотрящий за районом', d:'+190 ₽/сек',      cost:14000, t:'passive', v:190, max:1},
+  {id:'c4', s:'crime', ic:'💼', n:'Чемоданчик с налом',   d:'+760 ₽ за клик',  cost:36000, t:'click',   v:760, big:true, max:1},
+  {id:'c5', s:'crime', ic:'🗝️', n:'Общак под матрасом',   d:'x3 ко всему доходу', cost:95000, t:'mult', v:3, max:1},
+  {id:'c6', s:'crime', ic:'🏚️', n:'Крыша над рынком',     d:'+6 000 ₽/сек',    cost:240000, t:'passive', v:6000, max:1},
+  {id:'c7', s:'crime', ic:'🤝', n:'Связи в мэрии',        d:'+11 800 ₽ за клик', cost:620000, t:'click', v:11800, max:1},
+
+  // --- 3. Бизнес ---
+  {id:'b1', s:'biz', ic:'🧾', n:'Оформил ИП',            d:'+28 ₽ за клик',   cost:900,   t:'click',   v:28, max:1},
+  {id:'b2', s:'biz', ic:'🥟', n:'Ларёк с чебуреками',    d:'+60 ₽/сек',       cost:2300,  t:'passive', v:60, max:1},
+  {id:'b3', s:'biz', ic:'🚚', n:'Своя логистика',        d:'+200 ₽/сек',      cost:14500, t:'passive', v:200, max:1},
+  {id:'b4', s:'biz', ic:'🏪', n:'Сеть точек в городе',   d:'+720 ₽ за клик',  cost:35000, t:'click',   v:720, big:true, max:1},
+  {id:'b5', s:'biz', ic:'📈', n:'Инвестор поверил',      d:'x3 ко всему доходу', cost:92000, t:'mult', v:3, max:1},
+  {id:'b6', s:'biz', ic:'🏬', n:'Франшиза по стране',    d:'+5 900 ₽/сек',    cost:235000, t:'passive', v:5900, max:1},
+  {id:'b7', s:'biz', ic:'📦', n:'Контракт с федеральной сетью', d:'+11 600 ₽ за клик', cost:610000, t:'click', v:11600, max:1},
+
+  // --- 4. Образование / наука ---
+  {id:'s1', s:'sci', ic:'📚', n:'Учебники с рынка',      d:'+26 ₽ за клик',   cost:850,   t:'click',   v:26, max:1},
+  {id:'s2', s:'sci', ic:'🔬', n:'Ставка лаборанта',      d:'+52 ₽/сек',       cost:2200,  t:'passive', v:52, max:1},
+  {id:'s3', s:'sci', ic:'🧪', n:'Грант на исследование', d:'+195 ₽/сек',      cost:13500, t:'passive', v:195, max:1},
+  {id:'s4', s:'sci', ic:'🖥️', n:'Доступ к суперкомпьютеру', d:'+740 ₽ за клик', cost:35000, t:'click', v:740, big:true, max:1},
+  {id:'s5', s:'sci', ic:'🎓', n:'Красный диплом',        d:'x3 ко всему доходу', cost:88000, t:'mult', v:3, max:1},
+  {id:'s6', s:'sci', ic:'🔭', n:'Своя лаборатория',      d:'+5 850 ₽/сек',    cost:232000, t:'passive', v:5850, max:1},
+  {id:'s7', s:'sci', ic:'📜', n:'Патент продан корпорации', d:'+11 550 ₽ за клик', cost:605000, t:'click', v:11550, max:1},
+
+  // --- 5. Творчество / шоу-бизнес ---
+  {id:'h1', s:'show', ic:'🎸', n:'Гитара из перехода',   d:'+32 ₽ за клик',   cost:950,   t:'click',   v:32, max:1},
+  {id:'h2', s:'show', ic:'📱', n:'Телефон для стримов',  d:'+50 ₽/сек',       cost:2200,  t:'passive', v:50, max:1},
+  {id:'h3', s:'show', ic:'🎬', n:'Первый вирусный ролик',d:'+210 ₽/сек',      cost:15000, t:'passive', v:210, max:1},
+  {id:'h4', s:'show', ic:'🎧', n:'Студия в гараже',      d:'+730 ₽ за клик',  cost:35500, t:'click',   v:730, big:true, max:1},
+  {id:'h5', s:'show', ic:'🎤', n:'Контракт с лейблом',   d:'x3 ко всему доходу', cost:94000, t:'mult', v:3, max:1},
+  {id:'h6', s:'show', ic:'🌍', n:'Мировой тур',          d:'+5 950 ₽/сек',    cost:238000, t:'passive', v:5950, max:1},
+  {id:'h7', s:'show', ic:'🌆', n:'Реклама на Таймс-сквер', d:'+11 700 ₽ за клик', cost:615000, t:'click', v:11700, max:1},
+
+  // --- 6. Азарт / удача ---
+  {id:'l1', s:'luck', ic:'🎟️', n:'Пачка лотерейных',     d:'+36 ₽ за клик',   cost:1000,  t:'click',   v:36, max:1},
+  {id:'l2', s:'luck', ic:'🎲', n:'Система ставок',       d:'+48 ₽/сек',       cost:2200,  t:'passive', v:48, max:1},
+  {id:'l3', s:'luck', ic:'♠️', n:'Свой карточный стол',  d:'+215 ₽/сек',      cost:15000, t:'passive', v:215, max:1},
+  {id:'l4', s:'luck', ic:'🎯', n:'Инсайд от букмекера',  d:'+750 ₽ за клик',  cost:36000, t:'click',   v:750, big:true, max:1},
+  {id:'l5', s:'luck', ic:'🍀', n:'Фартовая полоса',      d:'x3 ко всему доходу', cost:96000, t:'mult', v:3, max:1},
+  {id:'l6', s:'luck', ic:'🏢', n:'Свой букмекерский офис', d:'+6 050 ₽/сек',  cost:242000, t:'passive', v:6050, max:1},
+  {id:'l7', s:'luck', ic:'🎰', n:'Сорвал банк в Вегасе',  d:'+11 900 ₽ за клик', cost:625000, t:'click', v:11900, max:1},
+
+  // --- под-ветки (было по 3 апгрейда — разрыв от мульт-вехи ~1.5-1.75 млн
+  // до forks.ending=150 000 000 был ~85-100x, самый большой "пустой" разрыв
+  // во всей игре. Добавлены ещё 2 карточки: passive (~x6 от мульт-вехи) и
+  // click (~x6 от неё же), доводят прогрессию почти до самой развилки. ---
+  {id:'n1', s:'normal', ic:'🏠', n:'Ипотека одобрена',       d:'+2 500 ₽/сек',  cost:60000,   t:'passive', v:2500, max:1},
+  {id:'n2', s:'normal', ic:'👨‍👩‍👧', n:'Семья и кот',           d:'+9 000 ₽/сек',  cost:300000,  t:'passive', v:9000, max:1},
+  {id:'n3', s:'normal', ic:'🚗', n:'Машина в кредит',        d:'x4 ко всему доходу', cost:1500000, t:'mult', v:4, max:1},
+  {id:'n4', s:'normal', ic:'👶', n:'Второй ребёнок',         d:'+450 000 ₽/сек', cost:9000000,  t:'passive', v:450000, max:1},
+  {id:'n5', s:'normal', ic:'💍', n:'Юбилей свадьбы',         d:'+1 880 000 ₽ за клик', cost:54000000, t:'click', v:1880000, max:1},
+
+
+  {id:'g1', s:'gov', ic:'🗄️', n:'Свой кабинет',             d:'+2 800 ₽/сек',  cost:62000,   t:'passive', v:2800, max:1},
+  {id:'g2', s:'gov', ic:'📜', n:'Печать и подпись',         d:'+9 500 ₽/сек',  cost:310000,  t:'passive', v:9500, max:1},
+  {id:'g3', s:'gov', ic:'🏛️', n:'Кресло начальника',        d:'x4 ко всему доходу', cost:1600000, t:'mult', v:4, max:1},
+  // Игрок: "карьерист чиновник очень быстро и неинтересно проходится" —
+  // после g1..g5 (сумма цен ~69 млн) до forks.ending=150 000 000
+  // оставался долгий "пустой" хвост без единой новой покупки. Подняты
+  // v у g4/g5 (не цена — она уже задаёт нужный порядок покупки), чтобы
+  // тот же набор из 5 карточек ощутимо быстрее доводил доход до финала.
+  {id:'g4', s:'gov', ic:'📜', n:'Депутатский мандат',       d:'+480 000 ₽/сек', cost:9600000,  t:'passive', v:480000, max:1},
+  {id:'g5', s:'gov', ic:'✍️', n:'Указ подписан',            d:'+2 000 000 ₽ за клик', cost:57600000, t:'click', v:2000000, max:1},
+
+  {id:'k1', s:'boss', ic:'🧥', n:'Малиновый пиджак',        d:'+2 600 ₽/сек',  cost:60000,   t:'passive', v:2600, max:1},
+  {id:'k2', s:'boss', ic:'🏭', n:'Смотрящий за рынком',     d:'+9 200 ₽/сек',  cost:305000,  t:'passive', v:9200, max:1},
+  {id:'k3', s:'boss', ic:'👑', n:'Коронация',               d:'x4 ко всему доходу', cost:1550000, t:'mult', v:4, max:1},
+  {id:'k4', s:'boss', ic:'🕴️', n:'Своя ОПГ по области',     d:'+465 000 ₽/сек', cost:9300000,  t:'passive', v:465000, max:1},
+  {id:'k5', s:'boss', ic:'🗡️', n:'Сходка воров в законе',   d:'+1 940 000 ₽ за клик', cost:55800000, t:'click', v:1940000, max:1},
+
+  {id:'q1', s:'clean', ic:'🛡️', n:'Лицензия ЧОП',           d:'+2 400 ₽/сек',  cost:58000,   t:'passive', v:2400, max:1},
+  {id:'q2', s:'clean', ic:'❤️', n:'Благотворительный фонд',  d:'+9 000 ₽/сек',  cost:300000,  t:'passive', v:9000, max:1},
+  {id:'q3', s:'clean', ic:'🕊️', n:'Чистая совесть',          d:'x4 ко всему доходу', cost:1450000, t:'mult', v:4, max:1},
+  {id:'q4', s:'clean', ic:'🏢', n:'Сеть по всей стране',     d:'+435 000 ₽/сек', cost:8700000,  t:'passive', v:435000, max:1},
+  {id:'q5', s:'clean', ic:'🛰️', n:'Госзаказ на охрану',      d:'+1 810 000 ₽ за клик', cost:52200000, t:'click', v:1810000, max:1},
+
+  {id:'m1', s:'magnate', ic:'🏗️', n:'Стройка небоскрёба',    d:'+3 000 ₽/сек',  cost:65000,   t:'passive', v:3000, max:1},
+  {id:'m2', s:'magnate', ic:'🛥️', n:'Яхта в аренду',         d:'+10 000 ₽/сек', cost:320000,  t:'passive', v:10000, max:1},
+  {id:'m3', s:'magnate', ic:'🏙️', n:'Свой квартал',          d:'x4 ко всему доходу', cost:1700000, t:'mult', v:4, max:1},
+  {id:'m4', s:'magnate', ic:'✈️', n:'Свой аэропорт',         d:'+510 000 ₽/сек', cost:10200000, t:'passive', v:510000, max:1},
+  {id:'m5', s:'magnate', ic:'📈', n:'IPO на бирже',          d:'+2 120 000 ₽ за клик', cost:61200000, t:'click', v:2120000, max:1},
+
+  {id:'u1', s:'startup', ic:'💻', n:'MVP за одну ночь',      d:'+2 700 ₽/сек',  cost:61000,   t:'passive', v:2700, max:1},
+  {id:'u2', s:'startup', ic:'☁️', n:'Облако на весь мир',    d:'+9 800 ₽/сек',  cost:312000,  t:'passive', v:9800, max:1},
+  {id:'u3', s:'startup', ic:'🦄', n:'Статус единорога',      d:'x4 ко всему доходу', cost:1650000, t:'mult', v:4, max:1},
+  {id:'u4', s:'startup', ic:'🏢', n:'Офис в Кремниевой долине', d:'+495 000 ₽/сек', cost:9900000, t:'passive', v:495000, max:1},
+  {id:'u5', s:'startup', ic:'🤝', n:'Продал компанию гиганту', d:'+2 070 000 ₽ за клик', cost:59400000, t:'click', v:2070000, max:1},
+
+  {id:'d1', s:'doctor', ic:'🩺', n:'Частный кабинет',        d:'+2 500 ₽/сек',  cost:60000,   t:'passive', v:2500, max:1},
+  {id:'d2', s:'doctor', ic:'🏥', n:'Своя клиника',           d:'+9 300 ₽/сек',  cost:305000,  t:'passive', v:9300, max:1},
+  {id:'d3', s:'doctor', ic:'🧬', n:'Именная методика',       d:'x4 ко всему доходу', cost:1520000, t:'mult', v:4, max:1},
+  {id:'d4', s:'doctor', ic:'🏥', n:'Сеть клиник по стране',  d:'+455 000 ₽/сек', cost:9120000,  t:'passive', v:455000, max:1},
+  {id:'d5', s:'doctor', ic:'🏅', n:'Нобелевская номинация',  d:'+1 890 000 ₽ за клик', cost:54720000, t:'click', v:1890000, max:1},
+
+  {id:'p1', s:'prof', ic:'📐', n:'Первый патент',            d:'+2 600 ₽/сек',  cost:60000,   t:'passive', v:2600, max:1},
+  {id:'p2', s:'prof', ic:'🤖', n:'Робот-ассистент',          d:'+9 600 ₽/сек',  cost:308000,  t:'passive', v:9600, max:1},
+  {id:'p3', s:'prof', ic:'🏆', n:'Профессорская кафедра',    d:'x4 ко всему доходу', cost:1580000, t:'mult', v:4, max:1},
+  {id:'p4', s:'prof', ic:'🏛️', n:'Собственный НИИ',          d:'+473 000 ₽/сек', cost:9480000,  t:'passive', v:473000, max:1},
+  {id:'p5', s:'prof', ic:'📖', n:'Учебник с вашим именем',   d:'+1 980 000 ₽ за клик', cost:56880000, t:'click', v:1980000, max:1},
+
+  {id:'t1', s:'star', ic:'🎫', n:'Стадионный тур',           d:'+3 100 ₽/сек',  cost:66000,   t:'passive', v:3100, max:1},
+  {id:'t2', s:'star', ic:'💿', n:'Платиновый альбом',        d:'+10 500 ₽/сек', cost:325000,  t:'passive', v:10500, max:1},
+  {id:'t3', s:'star', ic:'🌍', n:'Мировая слава',            d:'x4 ко всему доходу', cost:1750000, t:'mult', v:4, max:1},
+  {id:'t4', s:'star', ic:'🌐', n:'Мировое турне',            d:'+525 000 ₽/сек', cost:10500000, t:'passive', v:525000, max:1},
+  {id:'t5', s:'star', ic:'⭐', n:'Звезда на Аллее славы',    d:'+2 190 000 ₽ за клик', cost:63000000, t:'click', v:2190000, max:1},
+
+  {id:'w1', s:'blogger', ic:'📸', n:'Миллион подписчиков',   d:'+2 900 ₽/сек',  cost:63000,   t:'passive', v:2900, max:1},
+  {id:'w2', s:'blogger', ic:'💰', n:'Рекламные интеграции',  d:'+10 200 ₽/сек', cost:318000,  t:'passive', v:10200, max:1},
+  {id:'w3', s:'blogger', ic:'🔔', n:'Золотая кнопка',        d:'x4 ко всему доходу', cost:1680000, t:'mult', v:4, max:1},
+  {id:'w4', s:'blogger', ic:'📡', n:'Собственная медиа-империя', d:'+503 000 ₽/сек', cost:10080000, t:'passive', v:503000, max:1},
+  {id:'w5', s:'blogger', ic:'🎙️', n:'Интервью на весь мир',  d:'+2 100 000 ₽ за клик', cost:60480000, t:'click', v:2100000, max:1},
+
+  {id:'z1', s:'casino', ic:'🎰', n:'Первый автомат',         d:'+3 000 ₽/сек',  cost:64000,   t:'passive', v:3000, max:1},
+  {id:'z2', s:'casino', ic:'🏨', n:'Казино-отель',           d:'+10 400 ₽/сек', cost:322000,  t:'passive', v:10400, max:1},
+  {id:'z3', s:'casino', ic:'🃏', n:'VIP-зал',                d:'x4 ко всему доходу', cost:1720000, t:'mult', v:4, max:1},
+  {id:'z4', s:'casino', ic:'🎲', n:'Сеть казино по миру',    d:'+517 000 ₽/сек', cost:10320000, t:'passive', v:517000, max:1},
+  {id:'z5', s:'casino', ic:'🃏', n:'VIP-турнир в Вегасе',    d:'+2 150 000 ₽ за клик', cost:61920000, t:'click', v:2150000, max:1},
+
+  {id:'x1', s:'broke', ic:'🪙', n:'Последняя фишка',         d:'+2 200 ₽/сек',  cost:55000,   t:'passive', v:2200, max:1},
+  {id:'x2', s:'broke', ic:'🎟️', n:'Билет «точно повезёт»',   d:'+8 800 ₽/сек',  cost:295000,  t:'passive', v:8800, max:1},
+  {id:'x3', s:'broke', ic:'🕳️', n:'Ва-банк',                 d:'x4 ко всему доходу', cost:1400000, t:'mult', v:4, max:1},
+  {id:'x4', s:'broke', ic:'💵', n:'Вернул все долги',        d:'+420 000 ₽/сек', cost:8400000,  t:'passive', v:420000, max:1},
+  {id:'x5', s:'broke', ic:'🔝', n:'С самого дна на вершину', d:'+1 750 000 ₽ за клик', cost:50400000, t:'click', v:1750000, max:1}
+];
+
+/* ---- Еда меняется по направлению (механика та же — heal v=35 — меняется
+   только название/иконка карточки, "Горячая шаурма" до выбора направления) */
+// costMult — еда дорожает вместе со статусом (пользователь: "должна быть
+// дороже в зависимости от статуса и заработка"), а не остаётся 30 ₽
+// навсегда: смешно, когда "бизнес-ланч" стоит как шаурма при доходе
+// в тысячи ₽/сек. Множитель к БАЗОВОЙ цене food (30 ₽), не к текущей —
+// растёт умеренно, чтобы это по-прежнему было "плюс здоровья", а не
+// значимая трата.
+const FOOD_BY_DIR = {
+  job:   { ic:'🍱', n:'Бизнес-ланч',           costMult:8  },
+  crime: { ic:'🍢', n:'Шашлык с общака',       costMult:10 },
+  biz:   { ic:'🥡', n:'Ланч с партнёрами',     costMult:12 },
+  sci:   { ic:'🍜', n:'Доширак из общаги',     costMult:9  },
+  show:  { ic:'🥤', n:'Смузи с банкета',       costMult:15 },
+  luck:  { ic:'🥗', n:'Салат из буфета казино', costMult:6 }
+};
+function foodLabel(u){
+  if (u.id !== 'food' || !S.dir) return { ic: u.ic, n: u.n };
+  return FOOD_BY_DIR[S.dir] || { ic: u.ic, n: u.n };
+}
+
+/* ---- Первая развилка: 6 направлений ---- */
+const DIRS = {
+  job: {
+    name:'Наёмный труд', ic:'💼', short:'Работа по найму',
+    ds:'Устроиться, как все. Оклад, отпуск, вторник.',
+    scene:'office', look:'job',
+    hello:'Отдел кадров посмотрел на тебя, вздохнул — и всё-таки взял. Выдали пропуск и кружку.',
+    subs:['normal','gov'],
+    forkTitle:'Куда расти по службе?',
+    forkText:'Тебя заметили. Дальше — либо спокойная жизнь, либо большой кабинет.'
+  },
+  crime: {
+    name:'Криминал', ic:'🕶️', short:'Тёмные дела',
+    ds:'Нелегальные схемы. Быстро, весело, нервно.',
+    scene:'den', look:'crime',
+    hello:'Тебя позвали в гараж «на разговор». Разговор закончился тем, что тебе дали кличку.',
+    subs:['boss','clean'],
+    forkTitle:'Развилка на районе',
+    forkText:'Ты поднялся. Теперь либо на самый верх, либо резко в другую сторону.'
+  },
+  biz: {
+    name:'Бизнес', ic:'📈', short:'Своё дело',
+    ds:'Предпринимательство: риск, налоги, чебуреки.',
+    scene:'shop', look:'biz',
+    hello:'Ты купил складной стол и коробку товара. Поздравляем, ты — малый бизнес.',
+    subs:['magnate','startup'],
+    forkTitle:'Во что вкладываться?',
+    forkText:'Оборот пошёл. Пора выбрать, каким именно бизнесменом ты станешь.'
+  },
+  sci: {
+    name:'Образование', ic:'🎓', short:'Учёба и наука',
+    ds:'Пойти учиться. Долго, но с перспективой.',
+    scene:'class', look:'sci',
+    hello:'Тебя взяли вольнослушателем. На первой же паре ты задал вопрос, который поставил лектора в тупик.',
+    subs:['doctor','prof'],
+    forkTitle:'Какую науку выбрать?',
+    forkText:'Знания есть. Осталось решить, куда их применить.'
+  },
+  show: {
+    name:'Творчество', ic:'🎤', short:'Шоу-бизнес',
+    ds:'Сцена, камера, лайки. Слава ждёт.',
+    scene:'stage', look:'show',
+    hello:'Ты спел в переходе. Кто-то снял это на телефон. К утру у ролика 40 тысяч просмотров.',
+    subs:['star','blogger'],
+    forkTitle:'Где твоя сцена?',
+    forkText:'Аудитория растёт. Пора выбрать формат славы.'
+  },
+  luck: {
+    name:'Азарт', ic:'🎰', short:'Ловля удачи',
+    ds:'Ставки, автоматы, «ещё один разок».',
+    scene:'casino', look:'luck',
+    hello:'Ты поставил последние двести рублей и выиграл четыре тысячи. Это было ошибкой. Или нет.',
+    subs:['casino','broke'],
+    forkTitle:'Фортуна смотрит на тебя',
+    forkText:'Полоса шла долго. Такие полосы всегда чем-то заканчиваются.'
+  }
+};
+
+/* ---- Вторая развилка + финалы ----
+   kind: подпись над названием; prop: декорация на финальном экране       */
+const ENDINGS = {
+  normal: {
+    name:'Обычный человек', ic:'🏠', dir:'job', kind:'Спокойная концовка',
+    pick:'Не гнаться за карьерой', pickDs:'Стабильная работа, ипотека, выходные с семьёй',
+    scene:'flat', look:'normal', prop:'family',
+    text:'Ты не стал ни олигархом, ни легендой. Ты стал человеком, у которого в холодильнике всегда есть еда, а в пятницу — планы. Сосед по мосту, встретив тебя через годы, не узнал. Ты купил ему шаурму и не стал ничего объяснять.'
+  },
+  gov: {
+    name:'Карьерист-чиновник', ic:'🏛️', dir:'job', kind:'Сатирическая концовка',
+    pick:'Расти до руководящего кресла', pickDs:'Кабинет, печать, совещания о совещаниях',
+    scene:'office', look:'gov', prop:'gov',
+    text:'Теперь у тебя кабинет с приёмной и график, расписанный на квартал вперёд. Ты подписываешь бумаги о необходимости подготовить бумаги. Твоя личная эффективность измеряется количеством согласований, и по этому показателю ты — гений.'
+  },
+  boss: {
+    name:'Криминальный авторитет', ic:'👑', dir:'crime', kind:'Комедийная концовка',
+    pick:'Возглавить всё это', pickDs:'Своя команда, свои правила, малиновый пиджак',
+    scene:'den', look:'boss', prop:'crown',
+    text:'Тебя уважают все ларьки в радиусе трёх остановок. Ты носишь малиновый пиджак не потому, что мода, а потому, что имидж. Твоя главная головная боль теперь — бухгалтерия общака: оказалось, это тоже работа с документами.'
+  },
+  clean: {
+    name:'Завязавший', ic:'🕊️', dir:'crime', kind:'Концовка-искупление',
+    pick:'Завязать со всем этим', pickDs:'Честная жизнь: охрана, фонд, спокойный сон',
+    scene:'shop', look:'clean', prop:'shield',
+    text:'Ты сдал ключи от гаража и открыл частное охранное предприятие. Половина зарплаты уходит в фонд помощи тем, кто тоже ночевал под мостом. Спишь ты теперь без света в коридоре — и это, оказывается, лучшее, что можно купить за деньги.'
+  },
+  magnate: {
+    name:'Магнат', ic:'🏙️', dir:'biz', kind:'Богатая концовка',
+    pick:'Строить империю', pickDs:'Недвижимость, яхты, небоскрёб со своим именем',
+    scene:'shop', look:'magnate', prop:'tower',
+    text:'На крыше твоего небоскрёба вертолётная площадка, а внизу — тот самый переход, где ты когда-то собирал бутылки. Ты выкупил его и сделал там бесплатную столовую. Управляющий считает это чудачеством. Ты считаешь это отчётностью перед собой.'
+  },
+  startup: {
+    name:'IT-стартапер', ic:'🦄', dir:'biz', kind:'Технологичная концовка',
+    pick:'Уйти в айти', pickDs:'Код, инвесторы, статус «единорога»',
+    scene:'office', look:'startup', prop:'unicorn',
+    text:'Твой стартап оценили в миллиард. Никто до конца не понимает, что именно он делает, включая тебя, но метрики растут. На конференции ты рассказываешь про путь от картонной таблички до облачной инфраструктуры, и зал думает, что это метафора.'
+  },
+  doctor: {
+    name:'Врач', ic:'🩺', dir:'sci', kind:'Уважаемая концовка',
+    pick:'Идти в медицину', pickDs:'Ординатура, практика, своя клиника',
+    scene:'class', look:'doctor', prop:'cross',
+    text:'Твоя клиника принимает без записи тех, кому некуда идти. Коллеги считают, что ты слишком много работаешь. Пациенты считают, что ты волшебник. Ты считаешь, что просто научился видеть человека раньше, чем его страховку.'
+  },
+  prof: {
+    name:'Учёный-изобретатель', ic:'🤖', dir:'sci', kind:'Эксцентричная концовка',
+    pick:'Идти в науку', pickDs:'Патенты, лаборатория, кафедра и странные идеи',
+    scene:'class', look:'prof', prop:'robot',
+    text:'У тебя четырнадцать патентов, именная кафедра и робот-помощник, который варит кофе и спорит о методологии. Журналисты зовут тебя гением. Ты поправляешь: «эмпириком». Твоя первая лаборатория, между прочим, была тележкой из супермаркета.'
+  },
+  star: {
+    name:'Поп-звезда', ic:'🌍', dir:'show', kind:'Громкая концовка',
+    pick:'Выйти на большую сцену', pickDs:'Туры, стадионы, платиновые альбомы',
+    scene:'stage', look:'star', prop:'stadium',
+    text:'Стадион на пятьдесят тысяч поёт твою песню про картонную табличку. Она, вообще-то, была написана всерьёз, но её танцуют — и ладно. На бис ты всегда выходишь один, с гитарой, и в этот момент акустика перехода звучит в голове точь-в-точь как раньше.'
+  },
+  blogger: {
+    name:'Блогер-миллионник', ic:'📱', dir:'show', kind:'Онлайн-концовка',
+    pick:'Остаться в интернете', pickDs:'Подписчики, интеграции, золотая кнопка',
+    scene:'stage', look:'blogger', prop:'goldbtn',
+    text:'Восемь миллионов подписчиков смотрят, как ты ешь шаурму и рассуждаешь о жизни. Рекламодатели дерутся за интеграции. Раз в год ты выкладываешь ролик «как я жил под мостом» — и он всегда набирает больше, чем всё остальное. Алгоритм тоже любит честность.'
+  },
+  casino: {
+    name:'Хозяин казино', ic:'🎰', dir:'luck', kind:'Ироничная концовка',
+    pick:'Перейти на сторону казино', pickDs:'Если удача — товар, надо им торговать',
+    scene:'casino', look:'casino', prop:'slot',
+    text:'Ты понял главное правило: выигрывает тот, у кого автомат. Теперь у тебя их четыреста. Ты лично следишь, чтобы на входе висело честное «шансы не на вашей стороне», и лично вызываешь такси тем, кто засиделся. Такая вот у тебя социальная ответственность.'
+  },
+  broke: {
+    name:'Снова на мели', ic:'🕳️', dir:'luck', kind:'Не самая удачная концовка',
+    pick:'Поставить всё на кон', pickDs:'Ва-банк. Один раз живём. Наверное',
+    scene:'bridge', look:'broke', prop:'hole',
+    text:'Ставка не зашла. Потом ещё одна. Потом та, которая точно должна была. Ты снова сидишь под мостом — но уже в приличной куртке, с телефоном и репутацией человека, который знает жизнь. Опыт не пропьёшь. Хотя ты честно пытался.',
+    bonus:true
+  },
+  bad: {
+    name:'Не повезло', ic:'❄️', dir:null, kind:'Плохая концовка',
+    scene:'bridge', look:'bum', prop:'snow',
+    text:'Ты так увлёкся подсчётом мелочи, что забыл про еду, тепло и вообще про себя. Организм подал заявление по собственному желанию. Занавес, грустная гармошка, титры. Мораль: даже в кликере надо иногда есть.'
+  },
+  secret: {
+    name:'Это была симуляция', ic:'🛸', dir:null, kind:'Секретная концовка',
+    scene:'space', look:'secret', prop:'ufo',
+    text:'Ты прожил все шесть жизней подряд — и небо треснуло. Оказалось, ты был подопытным в эксперименте «сколько раз человек начнёт сначала». Исследователи в восторге, гранта хватит ещё на сто лет. Тебе выдали значок «Лучший испытуемый» и вернули под мост. Но теперь ты знаешь.'
+  }
+};
+
+const ENDING_ORDER = ['normal','gov','boss','clean','magnate','startup','doctor','prof','star','blogger','casino','broke','bad','secret'];
+
+/* ---- Случайные события ----
+   s: 'base' | id направления | id под-ветки
+   eff: {moneyPct, secs, health, allMult, clickMult, passiveMult}
+        moneyPct — доля от текущих денег; secs — секунд пассивного дохода
+   roll: взвешенный случайный исход                                        */
+const EVENTS = [
+  {id:'e_pass', s:'base', img:'coin', ic:'🙋', t:'Щедрый прохожий',
+   p:'Мимо шёл человек в очень хорошем настроении и полез в карман за купюрой.',
+   opts:[
+     // Игрок: "случайные события всегда ведут к положительному эффекту" —
+     // проверил все ~29 событий, у 8 (в т.ч. 4 из 5 уличных) НИ ОДИН из
+     // двух вариантов не имел риска вообще, оба всегда были в плюс.
+     // Добавлен реальный шанс неудачи через roll — без него выбор был
+     // чисто "какую награду хочешь", а не игрой на риск.
+     {n:'Взять, конечно', roll:[
+        {w:75, eff:{moneyPct:0.15}, r:'Купюра оказалась крупной. +15% к деньгам.'},
+        {w:25, eff:{moneyPct:-0.08}, r:'Купюра оказалась фальшивой — а он уже скрылся в толпе. -8%.'}
+     ]},
+     {n:'Гордо отказаться', eff:{health:18}, r:'Гордость греет не хуже костра. +18 здоровья.'}
+   ]},
+  {id:'e_rain', s:'base', img:'rain', ic:'🌧️', t:'Ливень стеной',
+   p:'Небо решило, что сегодня подходящий день для потопа.',
+   opts:[
+     {n:'Пересидеть в подъезде', eff:{health:12, moneyPct:-0.05}, r:'Сухо и тепло, но час простоя.'},
+     {n:'Работать под дождём', eff:{moneyPct:0.22, health:-14}, r:'Мокро, зато людей жалостливее. +22% к деньгам.'}
+   ]},
+  {id:'e_cat', s:'base', img:'cat', ic:'🐈', t:'Наглый кот',
+   p:'Рыжий кот залез в твою тележку и делает вид, что это его тележка.',
+   opts:[
+     {n:'Пусть живёт', roll:[
+        {w:80, eff:{passiveMult:1.06, flag:'catKept'}, r:'Кот приносит удачу и распугивает конкурентов. +6% к пассиву навсегда. Теперь он живёт в тележке.'},
+        {w:20, eff:{moneyPct:-0.05, flag:'catKept'}, r:'Кот опрокинул тележку, погнавшись за голубем. -5%. Но он всё равно остался жить в тележке.'}
+     ]},
+     {n:'Выгнать', eff:{secs:40}, r:'Тележка свободна, работа пошла быстрее.'}
+   ]},
+  // было всего 3 base-события на весь дожизненный этап (игрок: "события
+  // слишком часто выпадают ... одно и то же по 4 раза") — с таким маленьким
+  // пулом даже с анти-повтором (см. maybeEvent) разнообразие быстро
+  // кончалось. Добавлены ещё два, переиспользуют уже готовые иконки
+  // (sofa/care), без нового рендера.
+  {id:'e_shelter', s:'base', img:'sofa', ic:'🛋️', t:'Свободная лавка в парке',
+   p:'Нашёл сухую лавку под навесом — редкая удача для нормального ночлега.',
+   opts:[
+     {n:'Остаться на ночь', roll:[
+        {w:70, eff:{health:20}, r:'Выспался впервые за неделю. +20 здоровья.'},
+        {w:30, eff:{health:-10, moneyPct:-0.08}, r:'Полночи будили патрули, а под утро ещё и вещи из кармана пропали. -10 здоровья, -8%.'}
+     ]},
+     {n:'Уступить место старику', eff:{moneyPct:0.10}, r:'Тот на радостях сунул мелочь. +10% к деньгам.'}
+   ]},
+  {id:'e_help', s:'base', img:'care', ic:'🤝', t:'Волонтёры с гуманитаркой',
+   p:'У остановки раздают тёплые вещи и горячий обед.',
+   opts:[
+     {n:'Взять тёплые вещи', eff:{health:16}, r:'Стало заметно теплее. +16 здоровья.'},
+     {n:'Взять обед с собой', roll:[
+        {w:80, eff:{moneyPct:0.12}, r:'Сэкономил на еде — деньги остались при себе. +12% к деньгам.'},
+        {w:20, eff:{health:-8}, r:'Обед оказался несвежим. -8 здоровья.'}
+     ]}
+   ]},
+
+  {id:'e_job1', s:'job', img:'phone', ic:'🗂️', t:'Начальник звонит в субботу',
+   p:'«Надо выйти. Ненадолго. Часа на восемь».',
+   opts:[
+     {n:'Согласиться', eff:{secs:90, health:-12}, r:'Переработка оплачена. Спина — нет.'},
+     {n:'Не брать трубку', eff:{health:15}, r:'Выходные — священны. +15 здоровья.'}
+   ]},
+  {id:'e_job2', s:'job', img:'social', ic:'🎉', t:'Корпоратив в пятницу',
+   p:'Отдел арендовал кафе. Обещали караоке и «неформальное общение».',
+   opts:[
+     {n:'Пойти', eff:{health:22, moneyPct:-0.08}, r:'Было весело. Такси домой — дорого.'},
+     {n:'Остаться и доделать отчёт', eff:{moneyPct:0.18}, r:'Отчёт сдан первым. Начальство запомнило.'}
+   ]},
+
+  {id:'e_cri1', s:'crime', img:'police', ic:'🚔', t:'Облава на рынке',
+   p:'Синие огни в конце ряда. Все резко вспомнили о срочных делах.',
+   opts:[
+     {n:'Уйти дворами', eff:{moneyPct:-0.12, health:-10}, r:'Ушёл. Часть товара — нет.'},
+     {n:'Договориться на месте', eff:{moneyPct:-0.3, health:5}, r:'Дорого, зато без беготни.'}
+   ]},
+  {id:'e_cri2', s:'crime', img:'business', ic:'🕵️', t:'Очень сомнительное предложение',
+   p:'Знакомый предлагает схему. Говорит, «стопроцентно чистая». Говорит это шёпотом.',
+   opts:[
+     {n:'Влезть', roll:[
+        {w:60, eff:{moneyPct:0.5}, r:'Сработало! +50% к деньгам.'},
+        {w:40, eff:{moneyPct:-0.25}, r:'Схема оказалась чистой только на словах. -25%.'}
+     ]},
+     {n:'Пройти мимо', eff:{health:12}, r:'Нервы целее. +12 здоровья.'}
+   ]},
+
+  {id:'e_biz1', s:'biz', img:'clipboard', ic:'📋', t:'Внезапная проверка',
+   p:'Люди с папками интересуются, где у тебя уголок потребителя.',
+   opts:[
+     {n:'Заплатить штраф', eff:{moneyPct:-0.18}, r:'Заплачено, инцидент исчерпан.'},
+     {n:'Идти в суд', roll:[
+        {w:50, eff:{moneyPct:0.15}, r:'Суд встал на твою сторону, ещё и компенсация!'},
+        {w:50, eff:{moneyPct:-0.3}, r:'Суд встал не на твою сторону. Юристы тоже стоят денег.'}
+     ]}
+   ]},
+  {id:'e_biz2', s:'biz', img:'boxes', ic:'📦', t:'Оптовая партия по акции',
+   p:'Поставщик сливает склад. Цена смешная, объём — нет.',
+   opts:[
+     {n:'Вложиться', eff:{moneyPct:-0.2, passiveMult:1.12}, r:'Склад забит, но маржа выросла. +12% к пассиву навсегда.'},
+     {n:'Пропустить', eff:{secs:40}, r:'Деньги остались в обороте.'}
+   ]},
+
+  {id:'e_sci1', s:'sci', img:'book', ic:'📖', t:'Ночь перед защитой',
+   p:'До выступления шесть часов, а глава про методологию всё ещё называется «глава».',
+   opts:[
+     {n:'Зубрить до утра', eff:{health:-18, allMult:1.08}, r:'Защита блестящая. Здоровье — так себе. +8% ко всему доходу.'},
+     {n:'Выспаться', eff:{health:25}, r:'Свежая голова важнее. +25 здоровья.'}
+   ]},
+  {id:'e_sci2', s:'sci', img:'flask', ic:'🧫', t:'Эксперимент пошёл не по плану',
+   p:'В колбе происходит то, чего в методичке точно не было.',
+   opts:[
+     {n:'Записать всё подробно', roll:[
+        {w:70, eff:{clickMult:1.1}, r:'Побочный эффект оказался открытием. +10% к клику навсегда.'},
+        {w:30, eff:{health:-15}, r:'Реакция пошла не так — лёгкий ожог руки. -15 здоровья.'}
+     ]},
+     {n:'Быстро прибраться', eff:{secs:60}, r:'Никто ничего не видел. Работа продолжается.'}
+   ]},
+
+  {id:'e_show1', s:'show', img:'media', ic:'💬', t:'Хейтеры в комментариях',
+   p:'Под роликом развернулась дискуссия о том, кто ты такой и почему.',
+   opts:[
+     {n:'Ответить каждому', eff:{health:-12, moneyPct:0.2}, r:'Срач вывел ролик в топ. +20% к деньгам.'},
+     {n:'Закрыть приложение', eff:{health:12}, r:'Мудро. +12 здоровья.'}
+   ]},
+  {id:'e_show2', s:'show', img:'media', ic:'📺', t:'Реклама сомнительного БАДа',
+   p:'Предлагают большие деньги за ролик про «капсулы здоровья из тайги».',
+   opts:[
+     {n:'Согласиться', roll:[
+        {w:70, eff:{moneyPct:0.4}, r:'Гонорар огромный. Совесть слегка царапает. +40%.'},
+        {w:30, eff:{moneyPct:-0.15, health:-10}, r:'Ролик разнесли, бренд оказался мошенническим. Сделка сорвалась, репутация просела. -15%, -10 здоровья.'}
+     ]},
+     {n:'Отказаться', eff:{allMult:1.08}, r:'Аудитория оценила принципиальность. +8% ко всему доходу.'}
+   ]},
+
+  {id:'e_luck1', s:'luck', img:'casino', ic:'🎡', t:'Красное или чёрное?',
+   p:'Крупье ждёт. Все за столом смотрят на тебя.',
+   opts:[
+     {n:'Красное', roll:[
+        {w:48, eff:{moneyPct:0.45}, r:'Красное! Стол аплодирует.'},
+        {w:52, eff:{moneyPct:-0.3}, r:'Чёрное. Стол сочувственно молчит.'}
+     ]},
+     {n:'Чёрное', roll:[
+        {w:48, eff:{moneyPct:0.45}, r:'Чёрное! Ты сегодня в ударе.'},
+        {w:52, eff:{moneyPct:-0.3}, r:'Красное. Ну кто бы мог подумать.'}
+     ]},
+     {n:'Не играть', eff:{health:10}, r:'Иногда лучший ход — отойти от стола.'}
+   ]},
+  {id:'e_luck2', s:'luck', img:'casino', ic:'🎰', t:'Автомат завис на джекпоте',
+   p:'Барабаны почти сложились. Автомат подозрительно жужжит.',
+   opts:[
+     {n:'Дёрнуть ручку', roll:[
+        {w:45, eff:{moneyPct:1.0}, r:'ДЖЕКПОТ! Деньги удвоились.'},
+        {w:55, eff:{moneyPct:-0.4}, r:'Автомат моргнул и обнулился. -40%.'}
+     ]},
+     {n:'Позвать техника', eff:{secs:50}, r:'Техник выдал компенсацию фишками.'}
+   ]},
+
+  {id:'e_normal', s:'normal', img:'sofa', ic:'🛋️', t:'Ремонт на кухне',
+   p:'Плитка отвалилась ровно в тот момент, когда закончилась гарантия.',
+   opts:[
+     {n:'Сделать самому', eff:{moneyPct:0.12, health:-8}, r:'Криво, но своими руками и с экономией.'},
+     {n:'Нанять мастеров', eff:{moneyPct:-0.1, health:15}, r:'Дорого, ровно и без нервов.'}
+   ]},
+  {id:'e_gov', s:'gov', img:'clipboard', ic:'📎', t:'Пришла новая инструкция',
+   p:'Сорок страниц о том, как правильно оформлять предыдущие инструкции.',
+   opts:[
+     {n:'Внедрить немедленно', eff:{secs:120}, r:'Отчёт наверх ушёл первым. Тебя отметили.'},
+     {n:'Положить под сукно', roll:[
+        {w:70, eff:{health:18}, r:'Через месяц её отменили. Ты знал.'},
+        {w:30, eff:{moneyPct:-0.15}, r:'Инструкцию всё же проверили — выговор с удержанием премии. -15%.'}
+     ]}
+   ]},
+  {id:'e_boss', s:'boss', img:'social', ic:'🤝', t:'Сходка',
+   p:'Собрались все, кто что-то решает в трёх районах. Ждут твоего слова.',
+   opts:[
+     {n:'Показать силу', eff:{moneyPct:0.25, health:-12}, r:'Все всё поняли. Нервы дороже.'},
+     {n:'Договориться миром', eff:{passiveMult:1.1}, r:'Мир — это тоже бизнес-модель. +10% к пассиву.'}
+   ]},
+  {id:'e_clean', s:'clean', img:'care', ic:'🧒', t:'Просят помочь детдому',
+   p:'Позвонили из фонда: нужны спонсоры на ремонт спортзала.',
+   opts:[
+     {n:'Помочь', eff:{moneyPct:-0.12, allMult:1.12}, r:'О тебе написали в местных новостях. Клиентов прибавилось.'},
+     {n:'Сослаться на дела', eff:{secs:80}, r:'Работа есть работа. Осадочек остался.'}
+   ]},
+  {id:'e_magnate', s:'magnate', img:'business', ic:'🏢', t:'Конкурент предлагает выкуп',
+   p:'Сумма хорошая. Условие одно: ты уходишь с рынка.',
+   opts:[
+     {n:'Продать актив', eff:{moneyPct:0.3}, r:'Деньги сразу и много.'},
+     {n:'Отказать и расширяться', roll:[
+        {w:65, eff:{passiveMult:1.14}, r:'Через полгода конкурент продал тебе свой. +14% к пассиву.'},
+        {w:35, eff:{moneyPct:-0.2}, r:'Расширение не окупилось сразу — пришлось влить ещё денег. -20%.'}
+     ]}
+   ]},
+  {id:'e_startup', s:'startup', img:'idea', ic:'🐛', t:'Прод упал в пятницу',
+   p:'Вечер пятницы. Мониторинг горит. Инвестор online.',
+   opts:[
+     {n:'Чинить всю ночь', eff:{health:-15, secs:150}, r:'К утру всё работает. Ты — нет.'},
+     {n:'Откатить релиз', eff:{allMult:1.06}, r:'Спокойно, аккуратно, по инструкции. Команда выдохнула.'}
+   ]},
+  {id:'e_doctor', s:'doctor', img:'care', ic:'🚑', t:'Ночной вызов',
+   p:'Три часа ночи, звонок из клиники: нужен именно ты.',
+   opts:[
+     {n:'Поехать', eff:{health:-12, moneyPct:0.2}, r:'Всё обошлось. Тебя будут рекомендовать.'},
+     {n:'Передать дежурному', eff:{health:14}, r:'Дежурный справился. Ты выспался.'}
+   ]},
+  {id:'e_prof', s:'prof', img:'idea', ic:'💡', t:'Идея в три часа ночи',
+   p:'Ты проснулся с готовой формулой в голове. Она стремительно тает.',
+   opts:[
+     {n:'Записать и не спать', eff:{allMult:1.1, health:-12}, r:'Формула верна! Утром её проверил аспирант и молча ушёл думать.'},
+     {n:'Досмотреть сон', eff:{health:20}, r:'Утром идея забылась. Зато выспался.'}
+   ]},
+  {id:'e_star', s:'star', img:'mic', ic:'🎤', t:'Фанаты у отеля',
+   p:'Внизу человек двести и все с телефонами.',
+   opts:[
+     {n:'Выйти к ним', eff:{health:-8, passiveMult:1.12}, r:'Три часа автографов — и вирусные ролики на неделю.'},
+     {n:'Уехать через чёрный ход', eff:{health:12}, r:'Иногда нужно просто поспать.'}
+   ]},
+  {id:'e_blogger', s:'blogger', img:'media', ic:'📉', t:'Алгоритм порезал охваты',
+   p:'Просмотры упали втрое. Комментарии полны теорий заговора.',
+   opts:[
+     {n:'Снять челлендж', eff:{health:-10, moneyPct:0.25}, r:'Челлендж зашёл. Колено почти зажило.'},
+     {n:'Переждать', eff:{secs:90}, r:'Через неделю всё восстановилось само.'}
+   ]},
+  {id:'e_casino', s:'casino', img:'casino', ic:'🎲', t:'VIP просит поднять лимит',
+   p:'Гость в костюме уверяет, что у него система.',
+   opts:[
+     {n:'Поднять лимит', roll:[
+        {w:55, eff:{moneyPct:0.4}, r:'Системы не существует. Касса довольна.'},
+        {w:45, eff:{moneyPct:-0.25}, r:'В этот раз система сработала. Бывает.'}
+     ]},
+     {n:'Вежливо отказать', eff:{secs:100}, r:'Репутация честного заведения тоже приносит деньги.'}
+   ]},
+  {id:'e_broke', s:'broke', img:'pocket', ic:'🕳️', t:'Последние деньги',
+   p:'На столе всё, что у тебя есть. Крупье вопросительно поднимает бровь.',
+   opts:[
+     {n:'Поставить всё', roll:[
+        {w:35, eff:{moneyPct:1.2}, r:'НЕВЕРОЯТНО! Зашло. Пока что.'},
+        {w:65, eff:{moneyPct:-0.5}, r:'Не зашло. Как обычно.'}
+     ]},
+     {n:'Забрать и уйти', eff:{health:20}, r:'Ты вышел на воздух и впервые за неделю нормально дышишь.'}
+   ]}
+];
+
+/* ---- Достижения ---- */
+const ACHS = [
+  {id:'a_click1',  ic:'🪙', n:'Первый рубль',      d:'Сделать первый клик'},
+  {id:'a_buy1',    ic:'🛍️', n:'Первая покупка',    d:'Купить любой апгрейд'},
+  {id:'a_click100',ic:'👆', n:'Мозоль на пальце',  d:'100 кликов'},
+  {id:'a_click1k', ic:'💪', n:'Кликер-профи',      d:'1 000 кликов'},
+  {id:'a_pass100', ic:'😴', n:'Ленивый доход',     d:'100 ₽/сек пассивно'},
+  {id:'a_fork',    ic:'🚏', n:'Развилка судьбы',   d:'Выбрать направление жизни'},
+  {id:'a_alldirs', ic:'🧭', n:'Все дороги',        d:'Побывать во всех 6 направлениях'},
+  {id:'a_million', ic:'💰', n:'Первый миллион',    d:'Заработать 1 000 000 ₽ за забег'},
+  {id:'a_billion', ic:'🏦', n:'Миллиардер',        d:'Заработать 1 000 000 000 ₽ за забег'},
+  {id:'a_healthy', ic:'🥗', n:'Здоровяк',          d:'Довести здоровье до 100 после просадки'},
+  {id:'a_end1',    ic:'🎬', n:'Финалист',          d:'Открыть первую концовку'},
+  {id:'a_end6',    ic:'📚', n:'Коллекционер',      d:'Открыть 6 концовок'},
+  {id:'a_end12',   ic:'🏆', n:'Полный сборник',    d:'Открыть все 12 основных концовок'},
+  {id:'a_secret',  ic:'🛸', n:'А что, так можно?', d:'Найти секретную концовку'}
+];
+
+/* =========================================================================
+   3) STATE + сохранение
+   ========================================================================= */
+const UP_BY_ID = {};
+UPGRADES.forEach(u => UP_BY_ID[u.id] = u);
+
+let S = null;    // состояние забега
+let M = null;    // мета-прогресс (переживает рестарты)
+
+function newRun(bonus){
+  const now = Date.now();
+  return {
+    v: 1,
+    money: bonus ? (bonus.money || 0) : 0,
+    totalEarned: 0,
+    clicks: 0,
+    health: CONFIG.health.max,
+    ups: bonus && bonus.ups ? Object.assign({}, bonus.ups) : {},
+    dir: null,
+    sub: null,
+    branchEarned: 0,
+    subEarned: 0,
+    clickMult: 1,
+    passiveMult: 1,
+    allMult: 1,
+    bonusMult: bonus ? (bonus.mult || 1) : 1,
+    startedAt: now,
+    playedMs: 0,
+    lastSeen: now,
+    nextEventAt: now + CONFIG.events.firstSec * 1000,
+    graceUntil: now + CONFIG.health.idleGraceSec * 1000,
+    seenEvents: [],
+    lastEventId: null,
+    catKept: false,
+    dipped: false,
+    ended: null
+  };
+}
+
+function newMeta(){
+  return { v:1, sound:true, ach:[], endings:[], seenDirs:[], runs:0, bestMoney:0 };
+}
+
+function saveGame(){
+  try {
+    S.lastSeen = Date.now();
+    localStorage.setItem(CONFIG.saveKey, JSON.stringify(S));
+    localStorage.setItem(CONFIG.metaKey, JSON.stringify(M));
+  } catch(e){ /* приватный режим — просто играем без сохранения */ }
+}
+
+function loadGame(){
+  try {
+    const rawM = localStorage.getItem(CONFIG.metaKey);
+    M = rawM ? Object.assign(newMeta(), JSON.parse(rawM)) : newMeta();
+  } catch(e){ M = newMeta(); }
+  if (!Array.isArray(M.ach)) M.ach = [];
+  if (!Array.isArray(M.endings)) M.endings = [];
+  if (!Array.isArray(M.seenDirs)) M.seenDirs = [];
+
+  try {
+    const raw = localStorage.getItem(CONFIG.saveKey);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && d.v === 1) S = Object.assign(newRun(), d);
+    }
+  } catch(e){ /* битый сейв — начнём заново */ }
+  if (!S) S = newRun();
+  if (!S.ups) S.ups = {};
+  if (!Array.isArray(S.seenEvents)) S.seenEvents = [];
+}
+
+function wipeSave(){
+  try {
+    localStorage.removeItem(CONFIG.saveKey);
+    localStorage.removeItem(CONFIG.metaKey);
+  } catch(e){}
+}
+
+/* ---- производные величины ---- */
+function recalc(){
+  let click = CONFIG.baseClick, pass = 0, upMult = 1, decay = 1;
+  for (const id in S.ups){
+    const u = UP_BY_ID[id], c = S.ups[id];
+    if (!u || !c) continue;
+    // Игрок: "найденный кошелёк должен быть только на уровне под мостом,
+    // с остальных уровней удали его" — obsolete у остальных шести уличных
+    // вещей (bottle/sign/gloves/buddy/cart/dog/bonfire) прячет только
+    // визуал/повторную покупку, а сам эффект остаётся навсегда (так и
+    // было задумано раньше, это осознанный выбор). У кошелька теперь
+    // по прямой просьбе иначе: его x2-множитель ЦЕЛИКОМ отключается, как
+    // только выбрано направление (S.dir) — единственное исключение из
+    // общего правила «эффект остаётся навсегда после obsolete».
+    if (u.id === 'wallet' && S.dir) continue;
+    if (u.t === 'click')        click += u.v * c;
+    else if (u.t === 'passive') pass  += u.v * c;
+    else if (u.t === 'mult')    upMult *= Math.pow(u.v, c);
+    else if (u.t === 'warm')    decay  *= Math.pow(u.v, c);
+  }
+  S._click = click; S._pass = pass; S._upMult = upMult; S._decay = decay;
+}
+
+function stageMult(){
+  let m = 1;
+  if (S.dir) m *= CONFIG.mult.direction;
+  if (S.sub) m *= CONFIG.mult.sub;
+  return m;
+}
+function totalMult(){ return S._upMult * S.allMult * stageMult() * S.bonusMult; }
+function perClick(){ return S._click * S.clickMult * totalMult(); }
+function perSec(){   return S._pass  * S.passiveMult * totalMult(); }
+
+function upCost(u){
+  const c = S.ups[u.id] || 0;
+  const fm = (u.id === 'food' && S.dir && FOOD_BY_DIR[S.dir]) ? FOOD_BY_DIR[S.dir].costMult : 1;
+  return Math.ceil(u.cost * fm * Math.pow(u.g || CONFIG.costGrowth, c));
+}
+function upMaxed(u){ return u.max != null && (S.ups[u.id] || 0) >= u.max; }
+
+function earn(n){
+  if (!(n > 0)) return;
+  S.money += n;
+  S.totalEarned += n;
+  if (S.dir) S.branchEarned += n;
+  if (S.sub) S.subEarned += n;
+  if (S.totalEarned > (M.bestMoney || 0)) M.bestMoney = S.totalEarned;
+}
+
+/* =========================================================================
+   Форматирование чисел (тыс. / млн / млрд / ...)
+   ========================================================================= */
+const SUFFIX = ['', ' тыс.', ' млн', ' млрд', ' трлн', ' квдр', ' квнт',
+                ' скст', ' спт', ' окт', ' нон', ' дец'];
+
+function fmt(n){
+  if (n == null || !isFinite(n)) return '∞';
+  const neg = n < 0; n = Math.abs(n);
+  let out;
+  if (n < 1000){
+    out = (n < 10 && n % 1 !== 0) ? n.toFixed(1).replace('.', ',') : String(Math.floor(n));
+  } else {
+    let i = 0;
+    while (n >= 1000 && i < SUFFIX.length - 1){ n /= 1000; i++; }
+    if (i >= SUFFIX.length - 1 && n >= 1000) return (neg?'-':'') + 'много';
+    const dec = n >= 100 ? 0 : (n >= 10 ? 1 : 2);
+    // усечение, а не округление: 2999 -> «2,99 тыс.», а не «3 тыс.»
+    const p10 = Math.pow(10, dec);
+    const cut = Math.floor(n * p10) / p10;
+    // убираем хвостовые нули только в дробной части: 3.00 -> 3, 1.50 -> 1,5, 150 -> 150
+    let s = cut.toFixed(dec);
+    if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    out = s.replace('.', ',') + SUFFIX[i];
+  }
+  return (neg ? '-' : '') + out;
+}
+function money(n){ return fmt(n) + ' ₽'; }
+
+function fmtTime(ms){
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  if (h > 0) return h + ' ч ' + m + ' мин';
+  if (m > 0) return m + ' мин ' + ss + ' сек';
+  return ss + ' сек';
+}
+
+/* =========================================================================
+   4) AUDIO — всё синтезируется через Web Audio API, файлов нет
+   ========================================================================= */
+const Sound = (function(){
+  let ctx = null;
+  // Требование 1.3/4.7 модерации Яндекс Игр: звук должен останавливаться
+  // при потере фокуса вкладки И на время полноэкранной рекламы. Это
+  // ОТДЕЛЬНЫЙ флаг от M.sound (личная настройка игрока "звук вкл/выкл") —
+  // раньше реклама тупо перезаписывала M.sound напрямую и принудительно
+  // включала его обратно на onClose, затирая выбор игрока, если он до
+  // этого сам выключил звук. systemMuted решает это: приглушает поверх
+  // пользовательской настройки, ничего в ней не меняя.
+  let systemMuted = false;
+  function ac(){
+    if (!ctx){
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ctx = new AC(); } catch(e){ return null; }
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function tone(freq, start, dur, type, vol){
+    const c = ac(); if (!c) return;
+    const t0 = c.currentTime + start;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.14, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  function on(){ return M && M.sound && !systemMuted; }
+  return {
+    unlock(){ ac(); },
+    setSystemMuted(v){ systemMuted = v; },
+    // Общий AudioContext для фоновой музыки (модуль Music ниже) — один
+    // контекст на страницу, не два независимых. Возвращает null, если
+    // Web Audio недоступен, ровно как ac() делает для самого Sound.
+    ctx(){ return ac(); },
+    // Тот же гейт "звук вообще должен сейчас звучать", что использует on()
+    // внутри Sound — Music дублировать M.sound/systemMuted не может (они
+    // приватны в этом замыкании), поэтому спрашивает через этот метод.
+    isAudible(){ return on(); },
+    coin(){ if(!on()) return; tone(880, 0, 0.06, 'square', 0.10); tone(1320, 0.045, 0.09, 'square', 0.08); },
+    buy(){  if(!on()) return; tone(523, 0, 0.09, 'square', 0.11); tone(659, 0.07, 0.09, 'square', 0.11); tone(784, 0.14, 0.16, 'triangle', 0.13); },
+    fork(){ if(!on()) return; [523,659,784,1046].forEach((f,i)=>tone(f, i*0.11, 0.22, 'triangle', 0.13)); },
+    win(){  if(!on()) return; [523,659,784,1046,1318].forEach((f,i)=>tone(f, i*0.13, 0.34, 'triangle', 0.14)); },
+    ach(){  if(!on()) return; tone(1046, 0, 0.09, 'triangle', 0.11); tone(1568, 0.08, 0.20, 'triangle', 0.11); },
+    bad(){  if(!on()) return; [392,349,294,196].forEach((f,i)=>tone(f, i*0.16, 0.4, 'sawtooth', 0.10)); },
+    blip(){ if(!on()) return; tone(660, 0, 0.05, 'square', 0.07); },
+    // два коротких приглушённых "укуса" — под анимацию еды (BUY_BOUNCES), только для heal-апгрейдов
+    eat(){  if(!on()) return; tone(180, 0, 0.07, 'square', 0.10); tone(140, 0.30, 0.07, 'square', 0.10); }
+  };
+})();
+
+/* =========================================================================
+   ФОНОВАЯ МУЗЫКА — по одной зацикленной теме на направление жизни плюс
+   тема "под мостом" до выбора направления. Полностью процедурная (Web
+   Audio, те же осцилляторы, что и Sound выше) — ни одного аудиофайла,
+   тот же принцип, что уже применён ко всей игре. См. дизайн-документ
+   docs/superpowers/specs/2026-09-19-background-music-design.txt.
+
+   Каждая тема — данные (корневая нота, лад, темп, форма волны баса и
+   мелодии, паттерны по шагам), а не отдельная функция — в духе того, как
+   в этом файле уже устроены DIRS/EVENTS/UPGRADES. Степень лада в
+   паттерне: 0 = тоника, 2/4 = терция/квинта в пределах лада, 7 = тоника
+   октавой выше и т.д.; null = пауза на этом шаге. Все паттерны — 16
+   шагов (2 такта восьмыми при 4/4).
+   ========================================================================= */
+const MUSIC_THEMES = {
+  base: { // под мостом — минор, медленно, тревожно и разрежённо
+    root: 196, scale: [0,2,3,5,7,8,10], bpm: 72,
+    bassWave: 'triangle', leadWave: 'sine', bassVol: 0.095, leadVol: 0.032,
+    bassPattern: [0,null,null,null, null,null,3,null, 4,null,null,null, null,null,3,null],
+    leadPattern: [null,null,null,null, null,null,null,null, null,null,null,7,null,null,null,null]
+  },
+  job: { // Наёмный труд (офис) — мажор, ровный, "рабочий" бит
+    root: 220, scale: [0,2,4,5,7,9,11], bpm: 92,
+    bassWave: 'triangle', leadWave: 'sine', bassVol: 0.09, leadVol: 0.03,
+    bassPattern: [0,null,4,null, 2,null,4,null, 0,null,4,null, 2,null,4,null],
+    leadPattern: [null,7,null,null, null,null,9,null, null,7,null,null, null,null,9,null]
+  },
+  crime: { // Криминал (гараж) — минор, напряжённый, синкопированный
+    root: 174, scale: [0,2,3,5,7,8,10], bpm: 84,
+    bassWave: 'sawtooth', leadWave: 'triangle', bassVol: 0.08, leadVol: 0.028,
+    bassPattern: [0,null,null,3, null,0,null,null, 3,null,null,0, null,null,3,null],
+    leadPattern: [null,null,null,null, null,null,10,null, null,null,null,null, null,null,10,null]
+  },
+  biz: { // Бизнес (магазин) — мажор, бодрый, "деловой" ход
+    root: 261, scale: [0,2,4,5,7,9,11], bpm: 104,
+    bassWave: 'triangle', leadWave: 'square', bassVol: 0.085, leadVol: 0.026,
+    bassPattern: [0,4,2,4, 0,4,2,4, 0,4,5,4, 0,4,2,4],
+    leadPattern: [null,null,7,null, null,null,7,9, null,null,7,null, null,null,9,11]
+  },
+  sci: { // Образование (аудитория) — лидийский лад, светлый, любопытный
+    root: 293, scale: [0,2,4,6,7,9,11], bpm: 88,
+    bassWave: 'triangle', leadWave: 'sine', bassVol: 0.085, leadVol: 0.03,
+    bassPattern: [0,null,4,null, 3,null,4,null, 0,null,4,null, 3,null,5,null],
+    leadPattern: [null,6,null,null, null,null,null,7, null,6,null,null, null,null,7,null]
+  },
+  show: { // Творчество (сцена) — мажор, яркий, попсовый
+    root: 246, scale: [0,2,4,5,7,9,11], bpm: 110,
+    bassWave: 'square', leadWave: 'triangle', bassVol: 0.08, leadVol: 0.032,
+    bassPattern: [0,null,4,4, 2,null,5,null, 0,null,4,4, 2,5,4,null],
+    leadPattern: [7,null,9,null, 11,9,7,null, 7,null,9,null, 11,9,7,5]
+  },
+  luck: { // Азарт (казино) — дорийский лад, игривый, свинговая синкопа
+    root: 233, scale: [0,2,3,5,7,9,10], bpm: 100,
+    bassWave: 'triangle', leadWave: 'square', bassVol: 0.085, leadVol: 0.028,
+    bassPattern: [0,null,3,null, null,0,null,4, 0,null,3,null, null,4,null,0],
+    leadPattern: [null,null,null,7, null,null,9,null, null,null,null,7, null,9,null,10]
+  }
+};
+
+const Music = (function(){
+  const LOOKAHEAD = 0.1;   // секунд вперёд, на которые заранее планируем ноты
+  const TICK_MS = 25;      // как часто проверяем, не пора ли планировать
+  const XFADE = 0.6;       // секунд на плавный переход между темами
+
+  function noteFreq(theme, degree){
+    if (degree == null) return null;
+    const len = theme.scale.length;
+    const idx = ((degree % len) + len) % len;
+    const oct = Math.floor(degree / len);
+    return theme.root * Math.pow(2, oct + theme.scale[idx] / 12);
+  }
+
+  function scheduleStep(ctx, theme, gain, idx, time, stepDur){
+    const bf = noteFreq(theme, theme.bassPattern[idx % theme.bassPattern.length]);
+    if (bf){
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = theme.bassWave; o.frequency.setValueAtTime(bf, time);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.exponentialRampToValueAtTime(theme.bassVol, time + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + stepDur * 0.95);
+      o.connect(g); g.connect(gain);
+      o.start(time); o.stop(time + stepDur);
+    }
+    const lf = noteFreq(theme, theme.leadPattern[idx % theme.leadPattern.length]);
+    if (lf){
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = theme.leadWave; o.frequency.setValueAtTime(lf, time);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.exponentialRampToValueAtTime(theme.leadVol, time + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + stepDur * 1.8);
+      o.connect(g); g.connect(gain);
+      o.start(time); o.stop(time + stepDur * 2);
+    }
+  }
+
+  function startTheme(ctx, id){
+    const theme = MUSIC_THEMES[id];
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(1, ctx.currentTime + XFADE);
+    gain.connect(ctx.destination);
+
+    let idx = 0;
+    let nextTime = ctx.currentTime + 0.05;
+    const stepDur = 60 / theme.bpm / 2; // одна восьмая нота
+    const timer = setInterval(() => {
+      // Пока звук выключен (плеером или системно на время рекламы), не
+      // создаём осцилляторы, но ПРОДОЛЖАЕМ двигать nextTime/idx в такт
+      // реальному времени — иначе после долгой паузы луп догонял бы
+      // текущий момент разом пачкой нот вместо тихого ожидания.
+      const audible = Sound.isAudible();
+      while (nextTime < ctx.currentTime + LOOKAHEAD){
+        if (audible) scheduleStep(ctx, theme, gain, idx, nextTime, stepDur);
+        idx++; nextTime += stepDur;
+      }
+    }, TICK_MS);
+
+    return { timer, gain };
+  }
+
+  function stopTheme(ctx, session){
+    if (!session) return;
+    clearInterval(session.timer);
+    const now = ctx.currentTime;
+    session.gain.gain.cancelScheduledValues(now);
+    session.gain.gain.setValueAtTime(Math.max(session.gain.gain.value, 0.0001), now);
+    session.gain.gain.linearRampToValueAtTime(0.0001, now + XFADE);
+    setTimeout(() => { try { session.gain.disconnect(); } catch(e){} }, (XFADE + 0.1) * 1000);
+  }
+
+  let activeId = null, activeSession = null;
+  return {
+    play(id){
+      if (!MUSIC_THEMES[id]) id = 'base';
+      if (activeId === id) return;
+      const ctx = Sound.ctx();
+      if (!ctx) { activeId = id; return; } // Web Audio недоступен — молча пропускаем
+      stopTheme(ctx, activeSession);
+      activeSession = startTheme(ctx, id);
+      activeId = id;
+    }
+  };
+})();
+
+/* =========================================================================
+   5) ART — персонаж и фоны это настоящие 3D-рендеры (Blender, см. tools/),
+      сохранённые как PNG в assets/char/*.png и assets/scene/*.png.
+      Модуль ниже только грузит и рисует эти картинки на canvas — никакого
+      рисования примитивами тут больше нет (было на первой итерации).
+   ========================================================================= */
+
+const CHAR_KEYS = ['bum','job','crime','biz','sci','show','luck',
+  'normal','gov','boss','clean','magnate','startup','doctor','prof',
+  'star','blogger','casino','broke','secret'];
+const SCENE_KEYS = ['bridge','office','den','shop','class','stage','casino','flat','space'];
+// наложения "снаряжения" на персонажа — см. tools/render_equip.py. Рисуются
+// той же камерой/кадрированием, что и CHAR_KEYS, поэтому ложатся день-в-день
+// без отдельной подгонки позиции. id апгрейда -> ключ картинки в assets/equip/.
+const EQUIP_FOR_UP = { bottle:'bag', sign:'sign', gloves:'gloves',
+                        buddy:'buddy', cart:'cart', dog:'dog' };
+// 'cat' не привязан ни к одному апгрейду напрямую — это отдельное наложение
+// за выбор "Пусть живёт" в событии e_cat (см. S.catKept и ownedEquip()),
+// поэтому в EQUIP_KEYS (для предзагрузки) добавлен отдельно.
+const EQUIP_KEYS = [...Object.values(EQUIP_FOR_UP), 'cat'];
+
+// декорации В СЦЕНЕ (не на персонаже) за карьерные апгрейды — первая партия
+// из трёх (см. tools/render_sceneprops.py). scene: в каком фоне рисовать —
+// без этой привязки апгрейд из другого направления рисовался бы поверх
+// чужого фона, если игрок туда вернётся визуально (не бывает, но на всякий
+// случай проверяем и сцену, а не только владение).
+const SCENEPROP_FOR_UP = {
+  j1: { img:'workbook',    scene:'office' },
+  j2: { img:'coffee',      scene:'office' },
+  j3: { img:'transitpass', scene:'office' },
+  j4: { img:'officechair', scene:'office' },
+  j5: { img:'safe',        scene:'office' },
+  j6: { img:'deptsign',    scene:'office' },
+  j7: { img:'stockchart',  scene:'office' },
+  u3: { img:'certificate', scene:'office' },
+  g3: { img:'nameplate',   scene:'office' },
+  g1: { img:'govoffice',       scene:'office' },
+  g2: { img:'signdecree',      scene:'office' },
+  g4: { img:'deputate',        scene:'office' },
+  g5: { img:'decreesigned',    scene:'office' },
+  u1: { img:'mvpnight',        scene:'office' },
+  u2: { img:'cloudworld',      scene:'office' },
+  u4: { img:'siliconoffice',   scene:'office' },
+  u5: { img:'soldgiant',       scene:'office' },
+  c1: { img:'shellgame',   scene:'den' },
+  c2: { img:'chopshop',    scene:'den' },
+  c3: { img:'lookout',     scene:'den' },
+  c4: { img:'briefcase',   scene:'den' },
+  c5: { img:'mattress_cash', scene:'den' },
+  c6: { img:'roofdeal',    scene:'den' },
+  c7: { img:'cityhall',    scene:'den' },
+  k1: { img:'crimsonjacket', scene:'den' },
+  k2: { img:'marketwatch',   scene:'den' },
+  k3: { img:'throne',       scene:'den' },
+  k4: { img:'owngang',      scene:'den' },
+  k5: { img:'thievesmeet',  scene:'den' },
+  b1: { img:'ipstamp',      scene:'shop' },
+  b2: { img:'foodstall',    scene:'shop' },
+  b3: { img:'logistics',    scene:'shop' },
+  b4: { img:'storenet',     scene:'shop' },
+  b5: { img:'growthchart',  scene:'shop' },
+  b6: { img:'franchisemap', scene:'shop' },
+  b7: { img:'fedcontract',  scene:'shop' },
+  q1: { img:'seclicense',   scene:'shop' },
+  q2: { img:'charityfund',  scene:'shop' },
+  q3: { img:'dove',         scene:'shop' },
+  q4: { img:'natnetwork',   scene:'shop' },
+  q5: { img:'govsecurity',  scene:'shop' },
+  m1: { img:'skyscraper',   scene:'shop' },
+  m2: { img:'yacht',        scene:'shop' },
+  m3: { img:'citymodel',    scene:'shop' },
+  m4: { img:'airport',      scene:'shop' },
+  m5: { img:'ipo',          scene:'shop' },
+  s1: { img:'books',         scene:'class' },
+  s2: { img:'labplaque',     scene:'class' },
+  s3: { img:'grantplaque',   scene:'class' },
+  s4: { img:'supercomputer', scene:'class' },
+  s5: { img:'reddiploma',   scene:'class' },
+  s6: { img:'labstand',    scene:'class' },
+  s7: { img:'patentsold',  scene:'class' },
+  d1: { img:'privatepractice', scene:'class' },
+  d2: { img:'clinic',          scene:'class' },
+  d3: { img:'medplaque',    scene:'class' },
+  d4: { img:'clinicnetwork',   scene:'class' },
+  d5: { img:'nobelnom',        scene:'class' },
+  p1: { img:'firstpatent',     scene:'class' },
+  p2: { img:'robotassist',     scene:'class' },
+  p3: { img:'podium',       scene:'class' },
+  p4: { img:'ownresearch',     scene:'class' },
+  p5: { img:'namedtextbook',   scene:'class' },
+  h1: { img:'guitar',       scene:'stage' },
+  h2: { img:'phonestream',  scene:'stage' },
+  h3: { img:'viralscreen',  scene:'stage' },
+  h4: { img:'studiodesk',   scene:'stage' },
+  h5: { img:'recorddisc',   scene:'stage' },
+  h6: { img:'worldtour',    scene:'stage' },
+  h7: { img:'billboard',    scene:'stage' },
+  t1: { img:'stadiumtour',     scene:'stage' },
+  t2: { img:'platinumalbum',   scene:'stage' },
+  t3: { img:'trophy',       scene:'stage' },
+  t4: { img:'worldtourbig',    scene:'stage' },
+  t5: { img:'walkoffame',      scene:'stage' },
+  w1: { img:'millionsubs',     scene:'stage' },
+  w2: { img:'adintegrations',  scene:'stage' },
+  w3: { img:'goldbutton',   scene:'stage' },
+  w4: { img:'mediaempire',     scene:'stage' },
+  w5: { img:'globalinterview', scene:'stage' },
+  l1: { img:'lottery',      scene:'casino' },
+  l2: { img:'bettingsys',   scene:'casino' },
+  l3: { img:'cardtable',    scene:'casino' },
+  l4: { img:'bookinsider',  scene:'casino' },
+  l5: { img:'horseshoe',    scene:'casino' },
+  l6: { img:'bookoffice',   scene:'casino' },
+  l7: { img:'vegasjackpot', scene:'casino' },
+  z1: { img:'firstslot',    scene:'casino' },
+  z2: { img:'casinohotel',  scene:'casino' },
+  z3: { img:'viprope',      scene:'casino' },
+  z4: { img:'casinochain',  scene:'casino' },
+  z5: { img:'vipvegas',     scene:'casino' },
+  n1: { img:'mortgage',     scene:'flat' },
+  n2: { img:'familycat',    scene:'flat' },
+  n3: { img:'carkeys',      scene:'flat' },
+  n4: { img:'secondchild',  scene:'flat' },
+  n5: { img:'anniversary',  scene:'flat' },
+  x1: { img:'lastchipsaved', scene:'bridge' },
+  x2: { img:'luckyticket',   scene:'bridge' },
+  x3: { img:'lastchip',     scene:'bridge' },
+  x4: { img:'debtspaid',     scene:'bridge' },
+  x5: { img:'bottomtotop',   scene:'bridge' },
+  bonfire: { img:'bonfire', scene:'bridge' },
+  wallet: { img:'wallet', scene:'bridge' }
+};
+const SCENEPROP_KEYS = [...new Set(Object.values(SCENEPROP_FOR_UP).map(v => v.img))];
+
+const Art = (function(){
+
+  function R(g,x,y,w,h,c){ g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
+
+  /* ---------------- ЗАГРУЗКА СПРАЙТОВ ---------------- */
+  const charImg = {}, sceneImg = {}, equipImg = {}, sceneplImg = {};
+  let loaded = 0;
+  const total = CHAR_KEYS.length + SCENE_KEYS.length + EQUIP_KEYS.length + SCENEPROP_KEYS.length;
+  let onTick = null;   // необязательный колбэк прогресса для экрана загрузки
+
+  function loadOne(map, key, path){
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = img.onerror = () => {
+        loaded++;
+        if (onTick) onTick(loaded, total);
+        resolve();
+      };
+      img.src = path;
+      map[key] = img;
+    });
+  }
+  const promises = [
+    ...CHAR_KEYS.map(k => loadOne(charImg, k, 'assets/char/' + k + '.png')),
+    ...SCENE_KEYS.map(k => loadOne(sceneImg, k, 'assets/scene/' + k + '.png')),
+    ...EQUIP_KEYS.map(k => loadOne(equipImg, k, 'assets/equip/' + k + '.png')),
+    ...SCENEPROP_KEYS.map(k => loadOne(sceneplImg, k, 'assets/sceneprop/' + k + '.png'))
+  ];
+  const whenReady = Promise.all(promises);
+
+  function ok(img){ return img && img.complete && img.naturalWidth > 0; }
+
+  /* ---------------- ФОН СЦЕНЫ ---------------- */
+  function scene(g, key, props){
+    const img = sceneImg[key] || sceneImg.bridge;
+    const cw = g.canvas.width, ch = g.canvas.height;
+    if (ok(img)) g.drawImage(img, 0, 0, cw, ch);
+    else { g.fillStyle = '#14161f'; g.fillRect(0, 0, cw, ch); return; }   // пока не загрузилось
+    // декорации сцены за карьерные апгрейды (см. tools/render_sceneprops.py) —
+    // та же камера/кадр, что у фона, поэтому рисуются тем же прямоугольником
+    if (props) for (const p of props){
+      const pimg = sceneplImg[p];
+      if (ok(pimg)) g.drawImage(pimg, 0, 0, cw, ch);
+    }
+  }
+
+  /* ---------------- ПЕРСОНАЖ ---------------- */
+  function char(g, lookKey, t, shake, squash, equipped){
+    const img = charImg[lookKey] || charImg.bum;
+    if (!ok(img)) return;
+    const cw = g.canvas.width, ch = g.canvas.height;
+    const dh = ch * 0.66;                                   // высота персонажа
+    const dw = dh * (img.naturalWidth / img.naturalHeight);
+    const bob = Math.sin(t / 380) * ch * 0.010;             // лёгкое покачивание
+    const dx = cw * 0.5 - dw * 0.5;
+    const dy = ch * 0.885 - dh + bob + (shake || 0) * ch * 0.012;
+    // наложения снаряжения (см. tools/render_equip.py) — та же камера/кадр,
+    // что у персонажа, поэтому рисуются тем же прямоугольником dx/dy/dw/dh
+    // без отдельного пересчёта позиции; рисуем ВНУТРИ squash-трансформации,
+    // чтобы "укус"-анимация покупки двигала и надетые вещи вместе с телом.
+    function drawAll(){
+      g.drawImage(img, dx, dy, dw, dh);
+      if (equipped) for (const key of equipped){
+        const eq = equipImg[key];
+        if (ok(eq)) g.drawImage(eq, dx, dy, dw, dh);
+      }
+    }
+    if (squash){
+      // лёгкая реакция на покупку (любой апгрейд, не только еда) — без
+      // отдельного спрайта: та же картинка, приплюснутая у ног (пивот — ступни)
+      const sx = 1 + squash * 0.10, sy = 1 - squash * 0.13;
+      const px = dx + dw / 2, py = dy + dh;
+      g.save();
+      g.translate(px, py); g.scale(sx, sy); g.translate(-px, -py);
+      drawAll();
+      g.restore();
+    } else {
+      drawAll();
+    }
+  }
+
+  /* декорации финала теперь часть самого фона/персонажа (корона у боcса,
+     капюшон у стартапера и т.д. — см. tools/render_chars.py), отдельного
+     слоя больше нет; сигнатуру оставляем как no-op, чтобы не трогать вызовы */
+  function prop(){}
+
+  /* конфетти на финальном экране — по-прежнему рисуется кодом */
+  const CONF = ['#ffb43a','#e2564d','#5fd68a','#4a9ad8','#c05aa8','#ffd479'];
+  function confetti(g, t){
+    const cw = g.canvas.width, ch = g.canvas.height;
+    for (let i = 0; i < 34; i++){
+      const x = (i * 53) % cw;
+      const y = ((i * 97) % (ch + 40) + t / (10 + (i % 14))) % (ch + 40) - 20;
+      R(g, x, y, cw * 0.014, ch * 0.024, CONF[i % CONF.length]);
+    }
+  }
+
+  return {
+    scene, char, prop, confetti, R,
+    whenReady,
+    onProgress(cb){ onTick = cb; }
+  };
+})();
+
+/* =========================================================================
+   6) UI
+   ========================================================================= */
+const $ = id => document.getElementById(id);
+const EL = {
+  money: $('money'), mps: $('mps'), hval: $('hval'), hfill: $('hfill'),
+  path: $('path'), goalText: $('goalText'), goalBar: $('goalBar').firstElementChild,
+  cv: $('cv'), wrap: $('canvasWrap'), hint: $('tapHint'),
+  tabUp: $('tab-up'), tabAch: $('tab-ach'), tabEnd: $('tab-end'),
+  modalOv: $('modalOv'), modalBox: $('modalBox'),
+  endOv: $('endOv'), endCv: $('endCv'), endTitle: $('endTitle'), endKind: $('endKind'),
+  endText: $('endText'), endStats: $('endStats'), endPath: $('endPath'),
+  toasts: $('toasts')
+};
+const G  = EL.cv.getContext('2d');
+const GE = EL.endCv.getContext('2d');
+// сглаживание нужно включённым: спрайты теперь фотореалистичные рендеры,
+// а не пиксель-арт (было false в первой итерации на примитивах)
+G.imageSmoothingEnabled = true; GE.imageSmoothingEnabled = true;
+G.imageSmoothingQuality = 'high'; GE.imageSmoothingQuality = 'high';
+
+const clamp = (v,a,b) => v < a ? a : (v > b ? b : v);
+
+let shake = 0;          // тряска героя при клике
+let buyAnim = null;      // {t0} — реакция героя на ЛЮБУЮ покупку (см. triggerBuyAnim)
+
+/* два коротких "пульса" внутри анимации покупки: возвращает 0..1 —
+   насколько сильно приплюснуть героя в данный момент времени */
+function buySquash(t){
+  if (!buyAnim) return 0;
+  const el = t - buyAnim.t0;
+  if (el > BUY_ANIM_MS){ buyAnim = null; return 0; }
+  for (const [s, d] of BUY_BOUNCES){
+    if (el >= s && el <= s + d) return Math.sin((el - s) / d * Math.PI);
+  }
+  return 0;
+}
+const BUY_ANIM_MS = 1100;
+const BUY_BOUNCES = [[300, 130], [600, 130]];   // [начало, длительность] мс, синхронно с CSS-анимацией иконки
+let modalOpen = false;
+let endingView = null;  // ключ показываемой концовки
+
+/* ---------- Сцена и внешность на текущей стадии ---------- */
+function curScene(){
+  if (S.sub) return ENDINGS[S.sub].scene;
+  if (S.dir) return DIRS[S.dir].scene;
+  return 'bridge';
+}
+function curLook(){
+  if (S.sub) return ENDINGS[S.sub].look;
+  if (S.dir) return DIRS[S.dir].look;
+  return 'bum';
+}
+function pathText(){
+  let p = 'Бомж под мостом';
+  if (S.dir) p += ' → ' + DIRS[S.dir].name;
+  if (S.sub) p += ' → ' + ENDINGS[S.sub].name;
+  return p;
+}
+
+/* ---------- Тосты ---------- */
+function toast(html){
+  const d = document.createElement('div');
+  d.className = 'toast'; d.innerHTML = html;
+  EL.toasts.appendChild(d);
+  setTimeout(() => d.remove(), 3300);
+}
+
+/* ---------- Достижения ---------- */
+function achUnlock(id){
+  if (M.ach.indexOf(id) >= 0) return;
+  M.ach.push(id);
+  const a = ACHS.find(x => x.id === id);
+  if (a) toast(a.ic + ' Достижение: <b>' + a.n + '</b>');
+  Sound.ach();
+  buildAchs();
+  saveGame();
+}
+function checkAchs(){
+  if (S.clicks >= 1)    achUnlock('a_click1');
+  if (S.clicks >= 100)  achUnlock('a_click100');
+  if (S.clicks >= 1000) achUnlock('a_click1k');
+  if (perSec() >= 100)  achUnlock('a_pass100');
+  if (S.totalEarned >= 1e6) achUnlock('a_million');
+  if (S.totalEarned >= 1e9) achUnlock('a_billion');
+  if (S.health < 50) S.dipped = true;
+  if (S.dipped && S.health >= CONFIG.health.max) achUnlock('a_healthy');
+  const real = M.endings.filter(e => e !== 'bad' && e !== 'secret').length;
+  if (M.endings.length >= 1) achUnlock('a_end1');
+  if (real >= 6)  achUnlock('a_end6');
+  if (real >= 12) achUnlock('a_end12');
+  if (M.endings.indexOf('secret') >= 0) achUnlock('a_secret');
+  if (M.seenDirs.length >= 6) achUnlock('a_alldirs');
+}
+
+/* ---------- Заработок по клику ---------- */
+function doClick(px, py){
+  if (S.ended) return;
+  Sound.unlock();
+  const gain = perClick();
+  earn(gain);
+  S.clicks++;
+  shake = -3;
+  Sound.coin();
+  floater(px, py, '+' + money(gain));
+  if (S.clicks === 6) EL.hint.style.display = 'none';
+  checkAchs();
+  checkProgress();
+  refreshTop();
+  refreshUpgrades();   // чтобы кнопка покупки загоралась сразу, а не по тику
+}
+function floater(px, py, text, cls){
+  const d = document.createElement('div');
+  d.className = 'floater' + (cls ? ' ' + cls : '');
+  d.style.left = px + 'px'; d.style.top = py + 'px';
+  d.textContent = text;
+  EL.wrap.appendChild(d);
+  setTimeout(() => d.remove(), 950);
+}
+
+/* ---------- Реакция на покупку — ЛЮБОЙ апгрейд, не только еда ----------
+   Иконка апгрейда падает на героя, тот дважды пружинит (см. buySquash/
+   BUY_BOUNCES), иконка уплывает вверх и тает — и рядом всплывает текст
+   эффекта: "+7 ₽/сек", "×2", "-22% расход" и т.п. (см. buyEffectText).
+   Для heal-апгрейдов (шаурма) — отдельно "+N ❤" зелёным и звук Sound.eat(),
+   чтобы поедание отличалось от обычной покупки. */
+function buyEffectText(u){
+  switch (u.t){
+    case 'click':   return '+' + fmt(u.v) + ' ₽/клик';
+    case 'passive': return '+' + fmt(u.v) + ' ₽/сек';
+    case 'mult':    return '×' + u.v;
+    case 'warm':    return '-' + Math.round((1 - u.v) * 100) + '% расход';
+    case 'heal':    return '+' + Math.round(u.v) + ' ❤';
+    default:        return u.n;
+  }
+}
+function triggerBuyAnim(u){
+  buyAnim = { t0: performance.now() };
+  const r = EL.wrap.getBoundingClientRect();
+  const icon = document.createElement('div');
+  icon.className = 'buyIcon' + (u.pickup ? ' pickup' : '');
+  icon.textContent = foodLabel(u).ic;   // для 'food' — иконка по текущему направлению
+  EL.wrap.appendChild(icon);
+  setTimeout(() => icon.remove(), BUY_ANIM_MS + 80);
+  floater(r.width * 0.5, r.height * 0.40, buyEffectText(u), u.t === 'heal' ? 'heal' : '');
+  // "вехи" карьеры/ветки (именные повышения вроде «Повышение до старшего» —
+  // отмечены big:true — и финальные x-множители каждой ветки) празднуются
+  // громче обычной покупки: другой звук + тост с названием апгрейда.
+  // Таких на весь забег всего 2-3 штуки, так что тост не спамит.
+  const milestone = u.big || u.t === 'mult';
+  if (u.t === 'heal') Sound.eat();
+  else if (milestone) Sound.win();
+  else Sound.buy();
+  if (milestone) toast(u.ic + ' <b>' + u.n + '</b>!');
+}
+
+/* ---------- Покупка апгрейдов ---------- */
+function buyUp(id){
+  const u = UP_BY_ID[id]; if (!u || S.ended) return;
+  if (upMaxed(u)) return;
+  const c = upCost(u);
+  if (S.money < c) { Sound.blip(); return; }
+  S.money -= c;
+  S.ups[id] = (S.ups[id] || 0) + 1;
+  if (u.t === 'heal') S.health = clamp(S.health + u.v, 0, CONFIG.health.max);
+  recalc();
+  triggerBuyAnim(u);   // иконка + текст эффекта на герое, для любого апгрейда
+  achUnlock('a_buy1');
+  checkAchs();
+  refreshTop(); refreshUpgrades();
+  saveGame();
+}
+
+/* ---------- Список апгрейдов ---------- */
+let upSig = '';
+const upNodes = {};
+
+function visibleUpgrades(){
+  // после выбора направления устаревшие "уличные" апгрейды дна (obsolete)
+  // пропадают из списка — но еда/тепло/удача остаются навсегда (см. UPGRADES)
+  return UPGRADES.filter(u => u.s === 'base'
+    ? (!S.dir || !u.obsolete)
+    : (u.s === S.dir || u.s === S.sub));
+}
+function groupTitle(s){
+  // Игрок прислал скрин: под шапкой "Выживание на улице" висела уже
+  // "Смузи с банкета" (еда, тема направления 'show') — заголовок был
+  // захардкожен и не менялся, хотя сама группа 'base' после obsolete-
+  // фильтрации (buildUpgrades) к этому моменту содержит только food/
+  // wallet — не одноразовые уличные вещи, а сквозные апгрейды на весь
+  // забег. "Уличное" название после выбора пути — смысловая нестыковка.
+  if (s === 'base') return S.dir ? 'Здоровье и удача' : 'Выживание на улице';
+  if (DIRS[s]) return DIRS[s].name;
+  if (ENDINGS[s]) return ENDINGS[s].name;
+  return s;
+}
+function buildUpgrades(){
+  const sig = (S.dir || '-') + '|' + (S.sub || '-');
+  if (sig === upSig) return;
+  upSig = sig;
+  EL.tabUp.innerHTML = '';
+  for (const k in upNodes) delete upNodes[k];
+
+  const groups = ['base'];
+  if (S.dir) groups.push(S.dir);
+  if (S.sub) groups.push(S.sub);
+  groups.reverse(); // новая ветка — сверху
+
+  groups.forEach(gk => {
+    const h = document.createElement('div');
+    h.className = 'grp'; h.textContent = groupTitle(gk);
+    EL.tabUp.appendChild(h);
+    UPGRADES.filter(u => u.s === gk && (gk !== 'base' || !S.dir || !u.obsolete)).forEach(u => {
+      const row = document.createElement('div');
+      row.className = 'up';
+      const fl = foodLabel(u);   // для 'food' — название/иконка зависят от S.dir
+      row.innerHTML =
+        '<div class="ic">' + fl.ic + '</div>' +
+        '<div class="body"><div class="nm">' + fl.n + ' <i></i></div>' +
+        '<div class="ds">' + u.d + '</div></div>' +
+        '<button class="buy"></button>';
+      const btn = row.querySelector('.buy');
+      btn.addEventListener('click', e => { e.stopPropagation(); buyUp(u.id); });
+      EL.tabUp.appendChild(row);
+      upNodes[u.id] = { row: row, btn: btn, cnt: row.querySelector('.nm i') };
+    });
+  });
+  refreshUpgrades();
+}
+function refreshUpgrades(){
+  visibleUpgrades().forEach(u => {
+    const n = upNodes[u.id]; if (!n) return;
+    const have = S.ups[u.id] || 0;
+    n.cnt.textContent = have ? ('x' + have) : '';
+    if (upMaxed(u)){
+      n.row.className = 'up maxed';
+      n.btn.textContent = 'куплено';
+      return;
+    }
+    const c = upCost(u);
+    const can = S.money >= c && !S.ended;
+    n.row.className = 'up' + (can ? ' can' : '');
+    n.btn.textContent = money(c);
+  });
+}
+
+/* ---------- Достижения / галерея финалов ---------- */
+function buildAchs(){
+  EL.tabAch.innerHTML = '<div id="endHead">Открыто ' + M.ach.length + ' из ' + ACHS.length + '</div>';
+  ACHS.forEach(a => {
+    const got = M.ach.indexOf(a.id) >= 0;
+    const d = document.createElement('div');
+    d.className = 'ach' + (got ? ' got' : '');
+    d.innerHTML = '<div class="ic">' + (got ? a.ic : '🔒') + '</div>' +
+                  '<div><div class="nm">' + a.n + '</div><div class="ds">' + a.d + '</div></div>';
+    EL.tabAch.appendChild(d);
+  });
+}
+function buildEndings(){
+  const real = ENDING_ORDER.filter(e => e !== 'bad' && e !== 'secret');
+  const openReal = real.filter(e => M.endings.indexOf(e) >= 0).length;
+  EL.tabEnd.innerHTML = '<div id="endHead">Основных концовок: ' + openReal + ' из 12' +
+    (M.endings.indexOf('bad') >= 0 ? ' &middot; плохая ✔' : '') +
+    (M.endings.indexOf('secret') >= 0 ? ' &middot; секретная ✔' : '') + '</div>';
+  ENDING_ORDER.forEach(k => {
+    const e = ENDINGS[k];
+    const got = M.endings.indexOf(k) >= 0;
+    const hidden = (k === 'secret' && !got);
+    const d = document.createElement('div');
+    d.className = 'endc' + (got ? ' got' : '');
+    const dirName = e.dir ? DIRS[e.dir].name : (k === 'bad' ? 'Любая ветка' : '???');
+    d.innerHTML = '<div class="ic">' + (got ? e.ic : '🔒') + '</div>' +
+      '<div><div class="nm">' + (hidden ? '???' : e.name) + '</div>' +
+      '<div class="ds">' + (hidden ? 'Ещё не найдена' : dirName + ' &middot; ' + e.kind) + '</div></div>';
+    EL.tabEnd.appendChild(d);
+  });
+}
+
+/* ---------- Верхняя панель и цель ---------- */
+function refreshTop(){
+  EL.money.textContent = money(S.money);
+  EL.mps.textContent = fmt(perSec()) + ' ₽/с';
+  const h = Math.max(0, Math.round(S.health));
+  EL.hval.textContent = h;
+  EL.hfill.style.transform = 'scaleX(' + (h / 100) + ')';
+  EL.hfill.style.background = h > 50 ? 'var(--ok)' : (h > CONFIG.health.lowWarn ? 'var(--acc)' : 'var(--bad)');
+  EL.path.textContent = pathText();
+
+  // ВАЖНО: cur — это ВСЕГО ЗАРАБОТАНО (S.totalEarned и т.п.), не текущий
+  // баланс S.money — шкала копится от суммарного дохода и НЕ уменьшается
+  // при покупке апгрейдов (это ожидаемое поведение: иначе шоппинг откатывал
+  // бы прогресс к развилке). Игрок принял это за баг ("шкала не уменьшается
+  // после покупок"), поэтому подпись явно уточняет "заработано", а не просто
+  // показывает голую сумму, которую легко спутать с кошельком.
+  //
+  // ИСКЛЮЧЕНИЕ — теперь ВСЕ развилки: игрок прямо попросил "для выбора
+  // пути жизни должны быть эти деньги НА БАЛАНСЕ, а не общее количество
+  // заработанного", а следом уточнил "такое условие должно быть на каждой
+  // развилке". Все три порога (направление/под-ветка/финал) теперь
+  // сравниваются с S.money (текущий баланс, тратится на апгрейды и может
+  // опускаться обратно), а не с накопленным totalEarned/branchEarned/
+  // subEarned. Сами branchEarned/subEarned по-прежнему считаются (сброс на
+  // каждой развилке) — просто больше ничего от них не зависит, оставлены
+  // как есть, чтобы не трогать лишний код.
+  let cur, need, label;
+  if (S.ended)      { cur = 1; need = 1; label = 'Путь пройден'; }
+  else if (!S.dir)  { cur = S.money; need = CONFIG.forks.direction; label = 'На балансе до выбора пути жизни'; }
+  else if (!S.sub)  { cur = S.money; need = CONFIG.forks.sub;      label = 'На балансе до развилки внутри направления'; }
+  else              { cur = S.money; need = CONFIG.forks.ending;   label = 'На балансе до финала'; }
+  EL.goalText.textContent = label + ': ' + money(Math.min(cur, need)) + ' / ' + money(need);
+  EL.goalBar.style.transform = 'scaleX(' + clamp(cur / need, 0, 1) + ')';
+}
+
+/* ---------- Модалки ---------- */
+function openModal(cfg){
+  modalOpen = true;
+  let html = '';
+  if (cfg.img) html += '<img class="modalImg" src="assets/icon/' + cfg.img + '.png" alt="">';
+  html += '<h2>' + cfg.title + '</h2>';
+  if (cfg.sub)  html += '<div class="sub">' + cfg.sub + '</div>';
+  if (cfg.text) html += '<p>' + cfg.text + '</p>';
+  EL.modalBox.innerHTML = html;
+  (cfg.opts || []).forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'opt' + (o.secret ? ' secret' : '');
+    b.innerHTML = '<div class="ic">' + o.ic + '</div><div><div class="nm">' + o.nm + '</div>' +
+                  (o.ds ? '<div class="ds">' + o.ds + '</div>' : '') + '</div>';
+    b.addEventListener('click', () => o.fn());
+    EL.modalBox.appendChild(b);
+  });
+  (cfg.buttons || []).forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'btn' + (o.cls ? ' ' + o.cls : '');
+    b.textContent = o.label;
+    b.addEventListener('click', () => o.fn());
+    EL.modalBox.appendChild(b);
+  });
+  EL.modalOv.classList.remove('hide');
+}
+function closeModal(){
+  modalOpen = false;
+  EL.modalOv.classList.add('hide');
+  EL.modalBox.innerHTML = '';
+}
+
+/* ---------- Прогресс по дереву ---------- */
+function checkProgress(){
+  if (S.ended) return;
+  if (S.money >= CONFIG.secret.money && M.endings.indexOf('secret') < 0){ finish('secret'); return; }
+  if (!S.dir && S.money >= CONFIG.forks.direction && !modalOpen){ forkDirection(); return; }
+  if (S.dir && !S.sub && S.money >= CONFIG.forks.sub && !modalOpen){ forkSub(); return; }
+  if (S.sub && S.money >= CONFIG.forks.ending){ finish(S.sub); return; }
+}
+
+function forkDirection(){
+  Sound.fork();
+  const opts = Object.keys(DIRS).map(k => ({
+    ic: DIRS[k].ic, nm: DIRS[k].name, ds: DIRS[k].ds, fn: () => chooseDir(k)
+  }));
+  if (M.seenDirs.length >= 6 && M.endings.indexOf('secret') < 0){
+    opts.push({ ic:'❓', nm:'???', ds:'Ты уже видел все дороги. Что если свернуть с них?',
+                secret:true, fn: () => finish('secret') });
+  }
+  openModal({
+    title:'Развилка судьбы',
+    sub:'Первый уровень дерева · 6 направлений',
+    text:'Ты собрал первые серьёзные деньги. Пора решить, чем ты вообще собираешься заниматься дальше.',
+    opts: opts
+  });
+}
+function chooseDir(k){
+  S.dir = k;
+  S.branchEarned = 0;
+  if (M.seenDirs.indexOf(k) < 0) M.seenDirs.push(k);
+  achUnlock('a_fork');
+  checkAchs();
+  buildUpgrades(); refreshTop(); saveGame();
+  Sound.win();
+  Music.play(k);
+  // [YANDEX SDK] хорошая точка для interstitial:
+  // ysdk.adv.showFullscreenAdv({ callbacks: { onClose(){}, onError(){} } });
+  Ya.maybeInterstitial('после выбора направления');
+  Vk.maybeInterstitial('после выбора направления');
+  openModal({
+    title: DIRS[k].ic + ' ' + DIRS[k].name,
+    sub: 'Направление выбрано',
+    text: DIRS[k].hello,
+    buttons: [{ label:'Поехали', fn: closeModal }]
+  });
+}
+
+function forkSub(){
+  Sound.fork();
+  const d = DIRS[S.dir];
+  openModal({
+    title: d.forkTitle,
+    sub: 'Второй уровень дерева · ' + d.name,
+    text: d.forkText,
+    opts: d.subs.map(k => ({
+      ic: ENDINGS[k].ic, nm: ENDINGS[k].pick, ds: ENDINGS[k].pickDs, fn: () => chooseSub(k)
+    }))
+  });
+}
+function chooseSub(k){
+  S.sub = k;
+  S.subEarned = 0;
+  buildUpgrades(); refreshTop(); saveGame();
+  Sound.win();
+  Ya.maybeInterstitial('после выбора под-ветки');
+  Vk.maybeInterstitial('после выбора под-ветки');
+  openModal({
+    title: ENDINGS[k].ic + ' ' + ENDINGS[k].name,
+    sub: 'Финишная прямая',
+    text: 'Решение принято. Осталось довести дело до конца — и увидеть, чем всё это закончится.',
+    buttons: [{ label:'Вперёд', fn: closeModal }]
+  });
+}
+
+/* ---------- Случайные события ---------- */
+function scheduleEvent(now){
+  const d = CONFIG.events.minSec + Math.random() * (CONFIG.events.maxSec - CONFIG.events.minSec);
+  S.nextEventAt = now + d * 1000;
+}
+function maybeEvent(now){
+  if (S.ended || modalOpen) return;
+  if (now < S.nextEventAt) return;
+  if (S.totalEarned < 200) { scheduleEvent(now); return; }
+  const pool = EVENTS.filter(e => e.s === 'base' || e.s === S.dir || e.s === S.sub);
+  if (!pool.length) { scheduleEvent(now); return; }
+  const fresh = pool.filter(e => S.seenEvents.indexOf(e.id) < 0);
+  let list = fresh.length ? fresh : pool;
+  // не повторять ПОСЛЕДНЕЕ показанное событие подряд, если есть из чего
+  // выбрать ещё — раньше при исчерпанном пуле "непросмотренных" выбор шёл
+  // по всему пулу без памяти, и одно и то же событие (напр. "Наглый кот")
+  // могло выпасть несколько раз подряд на маленьком пуле (см. CONFIG.events).
+  if (list.length > 1 && S.lastEventId){
+    const noRepeat = list.filter(e => e.id !== S.lastEventId);
+    if (noRepeat.length) list = noRepeat;
+  }
+  const ev = list[Math.floor(Math.random() * list.length)];
+  if (S.seenEvents.indexOf(ev.id) < 0) S.seenEvents.push(ev.id);
+  S.lastEventId = ev.id;
+  scheduleEvent(now);
+  showEvent(ev);
+}
+function showEvent(ev){
+  Sound.blip();
+  openModal({
+    img: ev.img,
+    title: ev.ic + ' ' + ev.t,
+    sub: 'Случайное событие',
+    text: ev.p,
+    opts: ev.opts.map(o => ({
+      ic:'▶', nm:o.n, ds:'', fn: () => resolveOpt(o)
+    }))
+  });
+}
+/* ---------- Иллюстрация исхода события ----------
+   Не хардкодим картинку на каждый из ~55 вариантов ответа — вместо этого
+   классифицируем УЖЕ ПРИМЕНЁННЫЙ эффект (после roll, если он был) по его
+   полям. Работает и для будущих событий без ручной разметки. Порядок
+   проверок важен: постоянный множитель — самый редкий и заметный эффект,
+   поэтому проверяется первым, чтобы не потеряться за попутным health/money. */
+function outcomeImg(eff){
+  if (!eff) return null;
+  if (eff.passiveMult || eff.allMult || eff.clickMult) return 'idea';
+  if (eff.health < 0) return 'tired';
+  if (eff.health > 0) return 'rest';
+  if (eff.moneyPct < 0) return 'pocket';
+  if (eff.moneyPct > 0) return 'coin';
+  if (eff.secs) return 'time';
+  return null;
+}
+function resolveOpt(o){
+  let eff = o.eff, txt = o.r;
+  if (o.roll){
+    let total = 0; o.roll.forEach(r => total += r.w);
+    let x = Math.random() * total;
+    for (const r of o.roll){ x -= r.w; if (x <= 0){ eff = r.eff; txt = r.r; break; } }
+  }
+  applyEff(eff);
+  recalc(); refreshTop(); refreshUpgrades(); checkAchs(); saveGame();
+  openModal({
+    img: outcomeImg(eff),
+    title:'Итог',
+    text: txt,
+    buttons:[{ label:'Дальше', fn: () => { closeModal(); checkProgress(); } }]
+  });
+}
+function applyEff(eff){
+  if (!eff) return;
+  if (eff.moneyPct){
+    const d = S.money * eff.moneyPct;
+    if (d > 0) earn(d); else S.money = Math.max(0, S.money + d);
+  }
+  if (eff.secs) earn(Math.max(perSec() * eff.secs, perClick() * 20));
+  if (eff.health) S.health = clamp(S.health + eff.health, 0, CONFIG.health.max);
+  if (eff.allMult)     S.allMult     *= eff.allMult;
+  if (eff.clickMult)   S.clickMult   *= eff.clickMult;
+  if (eff.passiveMult) S.passiveMult *= eff.passiveMult;
+  // произвольный булев флаг состояния (сейчас только catKept — кот,
+  // оставленный жить в тележке, см. e_cat и ownedEquip()); сделано общим
+  // полем, а не спецкейсом, чтобы будущим событиям не плодить новые ветки.
+  if (eff.flag) S[eff.flag] = true;
+}
+
+/* ---------- Финалы ---------- */
+function finish(key){
+  if (S.ended) return;
+  S.ended = key;
+  S.playedMs = Date.now() - S.startedAt;
+  if (M.endings.indexOf(key) < 0) M.endings.push(key);
+  M.runs = (M.runs || 0) + 1;
+  closeModal();
+  checkAchs();
+  buildEndings();
+  saveGame();
+  (key === 'bad' ? Sound.bad : Sound.win)();
+  // [YANDEX SDK] отправка результата в лидерборд:
+  // ysdk.getLeaderboards().then(lb => lb.setLeaderboardScore('money', Math.floor(S.totalEarned)));
+  Ya.submitScore(S.totalEarned, key);
+  Vk.submitScore(S.totalEarned, key);
+  showEnding(key);
+}
+function showEnding(key){
+  const e = ENDINGS[key];
+  endingView = key;
+  EL.endKind.textContent = e.kind;
+  EL.endTitle.textContent = e.ic + ' ' + e.name;
+  EL.endPath.textContent = pathText();
+  EL.endText.textContent = e.text;
+  EL.endStats.innerHTML =
+    '<div><span>Заработано всего</span>' + money(S.totalEarned) + '</div>' +
+    '<div><span>Кликов</span>' + fmt(S.clicks) + '</div>' +
+    '<div><span>Времени в игре</span>' + fmtTime(S.playedMs) + '</div>' +
+    '<div><span>Доход в секунду</span>' + fmt(perSec()) + ' ₽/с</div>';
+  const btn = $('endRestart');
+  btn.textContent = e.bonus ? 'Начать заново (с утешительным бонусом)' : 'Начать заново';
+  EL.endOv.classList.remove('hide');
+}
+$('endRestart').addEventListener('click', () => {
+  const e = ENDINGS[S.ended] || {};
+  restart(e.bonus ? { mult:1.5, money:1000, ups:{ bonfire:1, bottle:3 } } : null);
+});
+$('endGallery').addEventListener('click', () => {
+  EL.endOv.classList.add('hide'); endingView = null;
+  switchTab('end');
+});
+
+function restart(bonus){
+  const keptMeta = M;
+  S = newRun(bonus);
+  M = keptMeta;
+  recalc();
+  upSig = '';
+  EL.endOv.classList.add('hide'); endingView = null;
+  closeModal();
+  EL.hint.style.display = '';
+  buildUpgrades(); buildAchs(); buildEndings(); refreshTop();
+  Music.play('base');
+  saveGame();
+  if (bonus) toast('🎁 Бонус за упорство: <b>x1,5 к доходу</b> и стартовый набор');
+}
+
+/* ---------- Вкладки ---------- */
+function switchTab(t){
+  ['up','ach','end'].forEach(k => {
+    $('tab-' + k).classList.toggle('on', k === t);
+  });
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+}
+document.querySelectorAll('#tabs button').forEach(b => {
+  b.addEventListener('click', () => { switchTab(b.dataset.t); Sound.blip(); });
+});
+
+/* ---------- Меню ---------- */
+$('btnSound').addEventListener('click', () => {
+  M.sound = !M.sound;
+  $('btnSound').textContent = M.sound ? '🔊' : '🔇';
+  Sound.unlock(); Sound.blip();
+  saveGame();
+});
+$('btnMenu').addEventListener('click', () => {
+  openModal({
+    title:'Меню',
+    sub:'От моста до миллиона · idle/clicker',
+    text:'Кликай по герою, покупай апгрейды, следи за здоровьем и пройди дерево до одной из 14 концовок. Прогресс сохраняется автоматически.',
+    buttons:[
+      { label:'Продолжить', fn: closeModal },
+      { label: M.sound ? 'Выключить звук' : 'Включить звук', cls:'ghost', fn: () => {
+          M.sound = !M.sound; $('btnSound').textContent = M.sound ? '🔊' : '🔇'; saveGame(); closeModal();
+      }},
+      { label:'Начать забег заново', cls:'ghost', fn: () => {
+          openModal({ title:'Точно заново?', text:'Текущий забег обнулится. Достижения и открытые концовки останутся.',
+            buttons:[
+              { label:'Да, заново', cls:'danger', fn: () => { restart(null); closeModal(); } },
+              { label:'Отмена', cls:'ghost', fn: closeModal }
+            ]});
+      }},
+      { label:'Стереть вообще всё', cls:'danger', fn: () => {
+          openModal({ title:'Стереть весь прогресс?', text:'Удалятся и достижения, и открытые концовки. Это нельзя отменить.',
+            buttons:[
+              { label:'Стереть', cls:'danger', fn: () => { wipeSave(); M = newMeta(); restart(null); closeModal(); } },
+              { label:'Отмена', cls:'ghost', fn: closeModal }
+            ]});
+      }}
+    ]
+  });
+});
+
+/* ---------- Клик по сцене ---------- */
+function sceneClick(clientX, clientY){
+  const r = EL.wrap.getBoundingClientRect();
+  doClick(clientX - r.left, clientY - r.top);
+}
+EL.wrap.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  sceneClick(e.clientX, e.clientY);
+});
+EL.wrap.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'Enter'){
+    const r = EL.wrap.getBoundingClientRect();
+    if (r.width) { e.preventDefault(); sceneClick(r.left + r.width/2, r.top + r.height/2); }
+  }
+});
+
+/* =========================================================================
+   ЗАГЛУШКИ ДЛЯ YANDEX GAMES SDK
+   ------------------------------------------------------------------------
+   В билде для Яндекс Игр в <head> добавляется:
+       <script src="https://yandex.ru/games/sdk/v2"><\/script>   (слэш экранирован, чтобы не закрыть этот тег)
+   Сейчас его нет намеренно: сборка должна быть без сетевых запросов.
+   Весь код ниже безопасно ничего не делает, пока SDK не подключён.
+   ========================================================================= */
+let gameReady = false;      // true после Art.whenReady — экран загрузки скрыт
+let langNoticeShown = false;
+function maybeShowLangNotice(){
+  // Требование 2.14 модерации: в игру должно быть встроено автоопределение
+  // языка через SDK. Сама игра при этом одноязычная (русский, см. "Игра
+  // переведена на" в черновике) — переводить интерфейс не на что, но
+  // детекция должна реально происходить и на неё нужно реально реагировать,
+  // а не просто дёргать SDK "для галочки". Поэтому не-русскоязычному
+  // игроку один раз честно показываем, что интерфейс только на русском,
+  // вместо того чтобы молча показать русский текст без объяснений.
+  if (!gameReady || langNoticeShown || Ya.lang === 'ru') return;
+  langNoticeShown = true;
+  toast('🌍 This game’s interface is only available in Russian for now');
+}
+
+const Ya = {
+  sdk: null,
+  lang: 'ru',
+  lastAdAt: 0,
+
+  init(){
+    // [YANDEX SDK] YaGames.init().then(ysdk => { ... })
+    // ВАЖНО: тут раньше сразу же вызывался Ya.ready() — это неверно.
+    // Требование 1.19.2 модерации: LoadingAPI.ready() должен вызываться
+    // ровно в момент, когда игрок МОЖЕТ начать играть (спрайты загружены,
+    // свой loading-оверлей скрыт), а не сразу по готовности SDK — иначе
+    // Яндекс скроет СВОЙ индикатор загрузки раньше, чем реально готова
+    // сама игра. Правильная точка вызова — ниже, в Art.whenReady.then().
+    if (window.YaGames && typeof window.YaGames.init === 'function'){
+      window.YaGames.init().then(sdk => {
+        Ya.sdk = sdk;
+        // [YANDEX SDK] требование 2.14: автоопределение языка игрока
+        try { Ya.lang = (sdk.environment && sdk.environment.i18n && sdk.environment.i18n.lang) || 'ru'; } catch(e){}
+        maybeShowLangNotice();
+      }).catch(() => {});
+    }
+  },
+
+  // [YANDEX SDK] сообщаем платформе, что игра загрузилась и готова к показу
+  ready(){
+    try { if (Ya.sdk) Ya.sdk.features.LoadingAPI.ready(); } catch(e){}
+  },
+
+  // [YANDEX SDK] interstitial — не чаще, чем раз в CONFIG.ads.interstitialEverySec.
+  // Требование 4.7 модерации: во время полноэкранной рекламы звук и
+  // игровой процесс должны стоять на паузе. Раньше onOpen/onClose тут
+  // напрямую мутировали M.sound (личную настройку игрока) и принудительно
+  // включали звук обратно при закрытии — если игрок сам выключил звук до
+  // рекламы, реклама включала его без спроса. Теперь пауза идёт через
+  // Sound.setSystemMuted() (не трогает M.sound) + gamePaused (см. tick()).
+  maybeInterstitial(reason){
+    const now = Date.now();
+    if (now - Ya.lastAdAt < CONFIG.ads.interstitialEverySec * 1000) return;
+    Ya.lastAdAt = now;
+    if (!Ya.sdk) return;               // без SDK просто пропускаем
+    try {
+      Ya.sdk.adv.showFullscreenAdv({
+        callbacks: {
+          onOpen(){ Sound.setSystemMuted(true); gamePaused = true; },
+          onClose(){ Sound.setSystemMuted(false); gamePaused = false; saveGame(); },
+          onError(){ Sound.setSystemMuted(false); gamePaused = false; }
+        }
+      });
+    } catch(e){}
+  },
+
+  // [YANDEX SDK] отправка результата забега в лидерборд
+  submitScore(total, endingKey){
+    if (!Ya.sdk) return;
+    try {
+      Ya.sdk.getLeaderboards().then(lb => {
+        lb.setLeaderboardScore('money', Math.floor(total), JSON.stringify({ ending: endingKey }));
+      });
+    } catch(e){}
+  }
+};
+
+/* =========================================================================
+   ЗАГЛУШКИ ДЛЯ VK BRIDGE (VK Игры)
+   ------------------------------------------------------------------------
+   В билде для VK Игр в <head> добавляется:
+       <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"><\/script>
+   Сейчас его нет намеренно — та же логика, что и с Yandex SDK выше: сборка
+   без SDK не должна делать сетевых запросов. После подключения этого тега
+   (не через npm/бандлер) библиотека доступна как window.vkBridge — при
+   подключении через npm-пакет объект называется просто bridge, но в
+   HTML-only варианте (наш случай, один файл без сборки) это vkBridge.
+   Весь код ниже безопасно ничего не делает, пока vkBridge не подключён.
+   ========================================================================= */
+const Vk = {
+  lastAdAt: 0,
+
+  init(){
+    // [VK BRIDGE] VKWebAppInit должен уйти в первые 30 секунд после
+    // старта приложения, раньше остальных событий VK Bridge — вызываем
+    // сразу же, в той же точке, что и Ya.init().
+    if (!window.vkBridge || typeof window.vkBridge.send !== 'function') return;
+    try {
+      window.vkBridge.send('VKWebAppInit').catch(() => {});
+      // Прогрев рекламных материалов заранее (необязательно для показа,
+      // но убирает задержку на первом interstitial) — см. документацию
+      // VK Bridge, раздел "Реклама между экранами".
+      window.vkBridge.send('VKWebAppCheckNativeAds', { ad_format: 'interstitial' }).catch(() => {});
+    } catch(e){}
+  },
+
+  // У VK Bridge нет отдельного метода "сообщить платформе, что игра
+  // готова" (как LoadingAPI.ready() у Яндекс Игр) — метод оставлен только
+  // для симметрии вызова с Ya.ready() в общем коде инициализации.
+  ready(){},
+
+  // Требование 4.7 модерации Яндекс Игр про паузу на время рекламы — то же
+  // самое разумно сделать и для VK, хотя VK его формально не требует.
+  maybeInterstitial(reason){
+    const now = Date.now();
+    if (now - Vk.lastAdAt < CONFIG.ads.interstitialEverySec * 1000) return;
+    Vk.lastAdAt = now;
+    if (!window.vkBridge) return;      // без bridge просто пропускаем
+    Sound.setSystemMuted(true); gamePaused = true;
+    try {
+      window.vkBridge.send('VKWebAppShowNativeAds', { ad_format: 'interstitial' })
+        .then(() => { Sound.setSystemMuted(false); gamePaused = false; saveGame(); })
+        .catch(() => { Sound.setSystemMuted(false); gamePaused = false; });
+    } catch(e){ Sound.setSystemMuted(false); gamePaused = false; }
+  },
+
+  // VK Bridge не даёт единого лидерборда "из коробки" без отдельной
+  // настройки приложения в кабинете VK (VKWebAppShowLeaderBoardBox и т.п.
+  // требуют предварительной регистрации таблицы результатов на стороне
+  // VK) — сознательно не реализовано, чтобы не гадать вслепую. Если
+  // понадобится, см. https://dev.vk.com/ru/games (раздел про лидерборды).
+  submitScore(total, endingKey){}
+};
+
+/* =========================================================================
+   7) ИГРОВОЙ ЦИКЛ
+   ------------------------------------------------------------------------
+   requestAnimationFrame — только рендер.
+   setInterval(1000)     — пассивный доход, здоровье, события, автосейв.
+   ========================================================================= */
+// Требование 4.7 модерации Яндекс Игр: во время полноэкранной рекламы
+// (interstitial/rewarded) игровой процесс должен стоять на паузе, а не
+// просто беззвучно продолжаться. tick() ниже проверяет этот флаг первым
+// делом и ничего не делает, пока он включён (см. Ya.maybeInterstitial/
+// Vk.maybeInterstitial).
+let gamePaused = false;
+let autosaveCounter = 0;
+let lowWarned = false;
+
+/* какие наложения снаряжения сейчас надеты. РАНЬШЕ persist'ились навсегда
+   по факту владения апгрейдом, даже после того как сам апгрейд прятался
+   из магазина (obsolete) — игрок явно попросил обратное: "апгрейды из
+   прошлого уровня такие как напарник табличка тележка варежки и тд должны
+   удаляться" после выбора пути. Теперь uliчные (obsolete) вещи снимаются
+   с персонажа, как только выбрано направление (S.dir) — ровно тем же
+   условием, что уже прячет их из магазина в buildUpgrades(). food не
+   obsolete и продолжает быть виден всегда (см. комментарий в UPGRADES) —
+   его это не касается. wallet и bonfire тоже obsolete, но это sceneprop,
+   а не надетая вещь — та же проверка переиспользуется в
+   ownedSceneProps(). У wallet, в отличие от всех остальных obsolete-вещей,
+   ПРОПАДАЕТ ещё и сам эффект (см. отдельную проверку в recalc()) — по
+   прямой просьбе игрока это не просто "снимается визуально", а реально
+   работает только на уровне под мостом. */
+function equipVisible(id){
+  const u = UP_BY_ID[id];
+  return !(S.dir && u && u.obsolete);
+}
+function ownedEquip(){
+  const keys = [];
+  for (const id in EQUIP_FOR_UP)
+    if (S.ups[id] > 0 && equipVisible(id)) keys.push(EQUIP_FOR_UP[id]);
+  // кот, оставленный жить в тележке (событие "Наглый кот" -> S.catKept) —
+  // виден только пока видна сама тележка (та же obsolete-логика, что и cart).
+  if (S.catKept && S.ups.cart > 0 && equipVisible('cart')) keys.push('cat');
+  return keys;
+}
+/* декорации сцены — только те, что принадлежат ТЕКУЩЕМУ фону. ВАЖНО:
+   scene:'bridge' используется и до выбора направления (S.dir===null), и
+   у концовки "broke" (Снова на мели тоже возвращает на мост) — без
+   equipVisible() костёр (obsolete-апгрейд bonfire, куплен ДО выбора
+   направления) продолжал бы рисоваться и после, при возврате на мост в
+   концовке broke. equipVisible() — та же проверка, что уже используется
+   в ownedEquip() для устаревших уличных вещей. */
+function ownedSceneProps(){
+  const cur = curScene(), keys = [];
+  for (const id in SCENEPROP_FOR_UP){
+    const p = SCENEPROP_FOR_UP[id];
+    if (p.scene === cur && S.ups[id] > 0 && equipVisible(id)) keys.push(p.img);
+  }
+  return keys;
+}
+
+function render(t){
+  Art.scene(G, curScene(), ownedSceneProps());
+  Art.char(G, curLook(), t, shake, buySquash(t), ownedEquip());
+
+  // тревожная рамка при низком здоровье (толщина — доля от размера канваса,
+  // чтобы не зависеть от конкретного разрешения)
+  if (!S.ended && S.health <= CONFIG.health.lowWarn){
+    const a = 0.25 + 0.25 * Math.sin(t / 220);
+    const cw = G.canvas.width, ch = G.canvas.height, bw = Math.max(2, cw * 0.012);
+    G.globalAlpha = a;
+    Art.R(G, 0, 0, cw, bw, '#e2564d');          Art.R(G, 0, ch - bw, cw, bw, '#e2564d');
+    Art.R(G, 0, 0, bw, ch, '#e2564d');          Art.R(G, cw - bw, 0, bw, ch, '#e2564d');
+    G.globalAlpha = 1;
+  }
+}
+
+function renderEnding(t){
+  const e = ENDINGS[endingView];
+  if (!e) return;
+  Art.scene(GE, e.scene);
+  Art.char(GE, e.look, t, 0);
+  if (endingView !== 'bad' && endingView !== 'broke') Art.confetti(GE, t);
+}
+
+let lastFrame = 0;
+function frame(t){
+  const dt = Math.min(0.1, (t - lastFrame) / 1000); lastFrame = t;
+  if (shake < 0) shake = Math.min(0, shake + dt * 24);
+  render(t);
+  if (endingView) renderEnding(t);
+  requestAnimationFrame(frame);
+}
+
+function tick(){
+  // Рекомендация 6.3 модерации Яндекс Игр: возможность паузы геймплея.
+  // Открытое меню (☰) уже блокирует клики (см. modalOpen в doClick), но
+  // раньше здоровье и пассивный доход продолжали тикать в реальном времени
+  // прямо под открытым меню — теперь меню действительно ставит игру на паузу.
+  if (gamePaused || modalOpen) return;
+  const now = Date.now();
+  if (!S.ended){
+    const inc = perSec();
+    if (inc > 0) earn(inc * (CONFIG.tickMs / 1000));
+
+    if (now > S.graceUntil){
+      S.health -= CONFIG.health.decayPerSec * S._decay * (CONFIG.tickMs / 1000);
+      if (S.health <= 0){
+        S.health = 0; refreshTop();
+        finish('bad');
+        return;
+      }
+    }
+    if (S.health <= CONFIG.health.lowWarn && !lowWarned){
+      lowWarned = true;
+      const food = foodLabel(UP_BY_ID.food);
+      toast(S.dir
+        ? `🥶 Здоровье на нуле скоро! Купи <b>${food.n.toLowerCase()}</b>`
+        : '🥶 Здоровье на нуле скоро! Купи <b>шаурму</b> или <b>костёр</b>');
+    }
+    if (S.health > CONFIG.health.lowWarn + 10) lowWarned = false;
+
+    S.playedMs = now - S.startedAt;
+    maybeEvent(now);
+    checkProgress();
+    checkAchs();
+  }
+  refreshTop();
+  refreshUpgrades();
+
+  autosaveCounter += CONFIG.tickMs / 1000;
+  if (autosaveCounter >= CONFIG.autosaveSec){ autosaveCounter = 0; saveGame(); }
+}
+
+/* ---------- Оффлайн-доход ---------- */
+function applyOffline(silent){
+  const now = Date.now();
+  const away = (now - (S.lastSeen || now)) / 1000;
+  S.lastSeen = now;
+  S.graceUntil = Math.max(S.graceUntil, now + CONFIG.health.idleGraceSec * 1000);
+  if (S.ended) return;
+  if (away < CONFIG.offline.minSec) return;
+
+  const capped = Math.min(away, CONFIG.offline.capHours * 3600);
+  const gain = perSec() * capped * CONFIG.offline.efficiency;
+
+  // здоровье за время отсутствия падает мягче, ограниченно и никогда не убивает:
+  // вернувшийся игрок должен успеть купить шаурму, а не умереть на пороге
+  const loss = Math.min(CONFIG.health.offlineMaxLoss,
+                        CONFIG.health.decayPerSec * S._decay * capped * 0.2);
+  S.health = clamp(S.health - loss, Math.min(S.health, CONFIG.health.offlineFloor), CONFIG.health.max);
+
+  if (!(gain > 0)) return;
+  earn(gain);
+  refreshTop(); refreshUpgrades(); saveGame();
+
+  if (silent || modalOpen){
+    toast('💤 Пока тебя не было: <b>+' + money(gain) + '</b>');
+    return;
+  }
+  const capped2 = away > CONFIG.offline.capHours * 3600;
+  openModal({
+    title:'💤 Пока тебя не было',
+    sub:'Отсутствие: ' + fmtTime(away * 1000) + (capped2 ? ' (учтено ' + CONFIG.offline.capHours + ' ч)' : ''),
+    text:'Помощники не сидели без дела и собрали <b>' + money(gain) + '</b>. Здоровье, правда, слегка просело — не забудь поесть.',
+    buttons:[{ label:'Забрать', fn: () => { closeModal(); checkProgress(); } }]
+  });
+}
+
+/* =========================================================================
+   ЗАПУСК
+   ========================================================================= */
+function init(){
+  loadGame();
+  recalc();
+
+  $('btnSound').textContent = M.sound ? '🔊' : '🔇';
+  if (S.clicks >= 6 || S.ended) EL.hint.style.display = 'none';
+
+  // время забега продолжается между сессиями
+  S.startedAt = Date.now() - (S.playedMs || 0);
+
+  buildUpgrades();
+  buildAchs();
+  buildEndings();
+  refreshTop();
+
+  applyOffline(false);
+
+  if (S.ended) showEnding(S.ended);
+
+  setInterval(tick, CONFIG.tickMs);
+
+  document.addEventListener('visibilitychange', () => {
+    // Требование 1.3 модерации Яндекс Игр: звук останавливается при потере
+    // фокуса вкладки (сворачивание, переключение на другую вкладку и т.д.).
+    Sound.setSystemMuted(document.hidden);
+    if (document.hidden) saveGame();
+    else applyOffline(true);
+  });
+  window.addEventListener('pagehide', saveGame);
+  window.addEventListener('beforeunload', saveGame);
+
+  // разблокировка Web Audio по первому касанию (требование браузеров) —
+  // тем же жестом стартует и фоновая музыка (Web Audio не может звучать
+  // до первого пользовательского действия); если игрок уже в процессе
+  // (сохранение с выбранным направлением), сразу играет тема этого
+  // направления, а не всегда "под мостом".
+  const unlock = () => {
+    Sound.unlock();
+    Music.play(S.dir || 'base');
+    document.removeEventListener('pointerdown', unlock);
+  };
+  document.addEventListener('pointerdown', unlock);
+
+  Ya.init();
+  Vk.init();
+
+  // рендер стартует только когда спрайты (20 персонажей + 9 фонов) готовы —
+  // до этого на месте сцены крутится индикатор загрузки
+  const loadTxt = $('loadTxt'), loadBar = $('loadBar').firstElementChild, loadOv = $('loadOv');
+  Art.onProgress((n, total) => {
+    const pct = Math.round(n / total * 100);
+    loadTxt.textContent = 'Загрузка… ' + pct + '%';
+    loadBar.style.transform = 'scaleX(' + (n / total) + ')';
+  });
+  Art.whenReady.then(() => {
+    loadOv.classList.add('hide');
+    requestAnimationFrame(frame);
+    // [YANDEX SDK] игра визуально готова — самое подходящее место для ready()
+    Ya.ready();
+    Vk.ready();
+    gameReady = true;
+    maybeShowLangNotice();
+  });
+}
+
+init();
+</script>
+</body>
+</html>
