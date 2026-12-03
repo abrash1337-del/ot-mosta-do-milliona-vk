@@ -235,7 +235,7 @@ section{background:var(--bg2);border:2px solid var(--line);border-radius:12px;pa
   .up .buy{min-width:70px;padding:8px 6px;font-size:11.5px}
 }
 </style>
-  <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+  <script src="vendor/vk-bridge.min.js"></script>
 </head>
 <body>
 <div id="app">
@@ -293,6 +293,9 @@ section{background:var(--bg2);border:2px solid var(--line);border-radius:12px;pa
   <div id="endPath"></div>
   <div id="endText"></div>
   <div id="endStats"></div>
+  <button class="btn" id="endShare">📣 Поделиться финалом</button>
+  <button class="btn ghost" id="endInvite" style="display:none">👥 Позвать друзей</button>
+  <button class="btn ghost" id="endRating" style="display:none">🏆 Рейтинг друзей</button>
   <button class="btn" id="endRestart">Начать заново</button>
   <button class="btn ghost" id="endGallery">Посмотреть все финалы</button>
 </div></div>
@@ -1047,7 +1050,7 @@ function newRun(bonus){
 }
 
 function newMeta(){
-  return { v:1, sound:true, ach:[], endings:[], seenDirs:[], runs:0, bestMoney:0 };
+  return { v:1, sound:true, ach:[], endings:[], seenDirs:[], runs:0, bestMoney:0, daily:{ last:'', streak:0 } };
 }
 
 function saveGame(){
@@ -1056,6 +1059,7 @@ function saveGame(){
     localStorage.setItem(CONFIG.saveKey, JSON.stringify(S));
     localStorage.setItem(CONFIG.metaKey, JSON.stringify(M));
   } catch(e){ /* приватный режим — просто играем без сохранения */ }
+  try { Vk.queueSave(); } catch(e){}
 }
 
 function loadGame(){
@@ -1066,6 +1070,7 @@ function loadGame(){
   if (!Array.isArray(M.ach)) M.ach = [];
   if (!Array.isArray(M.endings)) M.endings = [];
   if (!Array.isArray(M.seenDirs)) M.seenDirs = [];
+  if (!M.daily || typeof M.daily !== 'object') M.daily = { last:'', streak:0 };
 
   try {
     const raw = localStorage.getItem(CONFIG.saveKey);
@@ -2150,8 +2155,13 @@ function showEnding(key){
     '<div><span>Доход в секунду</span>' + fmt(perSec()) + ' ₽/с</div>';
   const btn = $('endRestart');
   btn.textContent = e.bonus ? 'Начать заново (с утешительным бонусом)' : 'Начать заново';
+  $('endInvite').style.display = Vk.inVk ? '' : 'none';
+  $('endRating').style.display = Vk.inVk ? '' : 'none';
   EL.endOv.classList.remove('hide');
 }
+$('endShare').addEventListener('click', () => Vk.share());
+$('endInvite').addEventListener('click', () => Vk.invite());
+$('endRating').addEventListener('click', () => Vk.rating());
 $('endRestart').addEventListener('click', () => {
   const e = ENDINGS[S.ended] || {};
   restart(e.bonus ? { mult:1.5, money:1000, ups:{ bonfire:1, bottle:3 } } : null);
@@ -2200,7 +2210,11 @@ $('btnMenu').addEventListener('click', () => {
     sub:'От моста до миллиона · idle/clicker',
     text:'Кликай по герою, покупай апгрейды, следи за здоровьем и пройди дерево до одной из 14 концовок. Прогресс сохраняется автоматически.',
     buttons:[
-      { label:'Продолжить', fn: closeModal },
+      { label:'Продолжить', fn: closeModal }
+    ].concat(Vk.inVk ? [
+      { label:'👥 Позвать друзей', cls:'ghost', fn: () => { closeModal(); Vk.invite(); } },
+      { label:'⭐ Добавить в избранное', cls:'ghost', fn: () => { closeModal(); Vk.favorite(); } }
+    ] : []).concat([
       { label: M.sound ? 'Выключить звук' : 'Включить звук', cls:'ghost', fn: () => {
           M.sound = !M.sound; $('btnSound').textContent = M.sound ? '🔊' : '🔇'; saveGame(); closeModal();
       }},
@@ -2214,11 +2228,11 @@ $('btnMenu').addEventListener('click', () => {
       { label:'Стереть вообще всё', cls:'danger', fn: () => {
           openModal({ title:'Стереть весь прогресс?', text:'Удалятся и достижения, и открытые концовки. Это нельзя отменить.',
             buttons:[
-              { label:'Стереть', cls:'danger', fn: () => { wipeSave(); M = newMeta(); restart(null); closeModal(); } },
+              { label:'Стереть', cls:'danger', fn: () => { wipeSave(); M = newMeta(); restart(null); closeModal(); Vk.flush(true); } },
               { label:'Отмена', cls:'ghost', fn: closeModal }
             ]});
       }}
-    ]
+    ])
   });
 });
 
@@ -2340,6 +2354,7 @@ const Vk = {
   lastAdAt: 0,
 
   init(){
+    Vk.detect();
     // [VK BRIDGE] VKWebAppInit должен уйти в первые 30 секунд после
     // старта приложения, раньше остальных событий VK Bridge — вызываем
     // сразу же, в той же точке, что и Ya.init().
@@ -2373,12 +2388,172 @@ const Vk = {
     } catch(e){ Sound.setSystemMuted(false); gamePaused = false; }
   },
 
-  // VK Bridge не даёт единого лидерборда "из коробки" без отдельной
-  // настройки приложения в кабинете VK (VKWebAppShowLeaderBoardBox и т.п.
-  // требуют предварительной регистрации таблицы результатов на стороне
-  // VK) — сознательно не реализовано, чтобы не гадать вслепую. Если
-  // понадобится, см. https://dev.vk.com/ru/games (раздел про лидерборды).
-  submitScore(total, endingKey){}
+  /* ---------- Рост и вирусность (работает только внутри VK) ---------- */
+  APP_ID: 54780180,
+  inVk: false,
+  _saveT: null, _dirty: false, _lastPush: 0,
+
+  detect(){
+    try {
+      const q = new URLSearchParams(location.search);
+      const id = parseInt(q.get('vk_app_id'), 10);
+      if (id) Vk.APP_ID = id;
+      Vk.inVk = !!(q.get('vk_app_id') || q.get('vk_user_id')) && !!(window.vkBridge && typeof window.vkBridge.send === 'function');
+    } catch(e){ Vk.inVk = false; }
+    return Vk.inVk;
+  },
+  appUrl(){ return 'https://vk.com/app' + Vk.APP_ID; },
+  send(method, params){
+    if (!Vk.inVk) return Promise.reject(new Error('not in VK'));
+    return window.vkBridge.send(method, params || {});
+  },
+
+  invite(){
+    Vk.send('VKWebAppShowInviteBox', { requestKey: 'invite' })
+      .then(() => toast('👥 Приглашения отправлены'))
+      .catch(() => {});
+  },
+  favorite(){
+    Vk.send('VKWebAppAddToFavorites')
+      .then(() => toast('⭐ Игра добавлена в избранное'))
+      .catch(() => toast('Не удалось добавить в избранное'));
+  },
+  rating(){
+    const score = Math.floor((S && S.totalEarned) || 0);
+    Vk.send('VKWebAppShowLeaderBoardBox', { user_result: score })
+      .catch(() => toast('Рейтинг друзей пока недоступен'));
+  },
+
+  shareText(){
+    const e = ENDINGS[S.ended] || ENDINGS[endingView] || {};
+    return 'Я прошёл «От моста до миллиона»: концовка «' + (e.name || '???') + '», заработал ' + money(S.totalEarned) + '! Сможешь лучше?';
+  },
+  // картинка 1080x1920 для истории: сцена финала + название + цифры
+  makeStoryImage(){
+    const W = 1080, H = 1920;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#1b1f3a'); bg.addColorStop(1, '#0b0d1c');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const e = ENDINGS[S.ended] || ENDINGS[endingView] || { name:'', ic:'' };
+    g.textAlign = 'center'; g.fillStyle = '#ffd54f';
+    g.font = 'bold 64px sans-serif';
+    g.fillText('ОТ МОСТА ДО МИЛЛИОНА', W / 2, 220);
+    g.drawImage(EL.endCv, 40, 330, 1000, 750);
+    g.strokeStyle = '#ffd54f'; g.lineWidth = 6; g.strokeRect(40, 330, 1000, 750);
+    g.fillStyle = '#ffffff'; g.font = 'bold 84px sans-serif';
+    let t = (e.ic ? e.ic + ' ' : '') + e.name;
+    while (g.measureText(t).width > W - 80 && g.font.indexOf('84px') >= 0) g.font = g.font.replace('84px', '60px');
+    g.fillText(t, W / 2, 1230);
+    g.font = '52px sans-serif'; g.fillStyle = '#b0bec5';
+    g.fillText('Заработано: ' + money(S.totalEarned), W / 2, 1330);
+    g.fillStyle = '#ffd54f'; g.font = 'bold 60px sans-serif';
+    g.fillText('Сможешь лучше? Играй в ВК!', W / 2, 1620);
+    return c.toDataURL('image/jpeg', 0.85);
+  },
+  share(){
+    const text = Vk.shareText();
+    const url = Vk.appUrl();
+    if (Vk.inVk){
+      let img = null;
+      try { img = Vk.makeStoryImage(); } catch(e){}
+      const wall = () => Vk.send('VKWebAppShowWallPostBox', { message: text, attachments: url })
+        .catch(() => toast('Не удалось открыть публикацию'));
+      if (img){
+        Vk.send('VKWebAppShowStoryBox', {
+          background_type: 'image', blob: img,
+          attachment: { text: 'open', type: 'url', url: url }
+        }).catch(wall);
+      } else wall();
+      return;
+    }
+    if (navigator.share){
+      navigator.share({ title: 'От моста до миллиона', text: text, url: url }).catch(() => {});
+      return;
+    }
+    try {
+      navigator.clipboard.writeText(text + ' ' + url).then(() => toast('📋 Текст скопирован — вставь в сообщение'));
+    } catch(e){ toast(text); }
+  },
+
+  /* ---------- облачное сохранение (VK Storage) ---------- */
+  KEY: 'bomzh_v1',
+  queueSave(){
+    if (!Vk.inVk) return;
+    Vk._dirty = true;
+    if (Vk._saveT) return;
+    const wait = Math.max(0, 20000 - (Date.now() - Vk._lastPush));
+    Vk._saveT = setTimeout(() => { Vk._saveT = null; Vk.flush(); }, wait);
+  },
+  flush(force){
+    if (!Vk.inVk || !S || !M) return;
+    if (!Vk._dirty && !force) return;
+    Vk._dirty = false; Vk._lastPush = Date.now();
+    try {
+      const payload = JSON.stringify({ t: S.lastSeen || Date.now(), s: S, m: M });
+      if (payload.length > 4000) return;     // лимит значения VK Storage — 4096 байт
+      Vk.send('VKWebAppStorageSet', { key: Vk.KEY, value: payload }).catch(() => {});
+    } catch(e){}
+  },
+  load(){
+    if (!Vk.inVk) return Promise.resolve();
+    const get = Vk.send('VKWebAppStorageGet', { keys: [Vk.KEY] });
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000));
+    return Promise.race([get, timeout]).then(res => {
+      const row = res && res.keys && res.keys[0];
+      if (!row || !row.value) return;
+      let c; try { c = JSON.parse(row.value); } catch(e){ return; }
+      if (!c || !c.s || !c.m) return;
+      // мета-прогресс: объединяем (ничего не теряется)
+      const uni = (a, b) => Array.from(new Set((a || []).concat(b || [])));
+      M.ach = uni(M.ach, c.m.ach); M.endings = uni(M.endings, c.m.endings); M.seenDirs = uni(M.seenDirs, c.m.seenDirs);
+      M.runs = Math.max(M.runs || 0, c.m.runs || 0);
+      M.bestMoney = Math.max(M.bestMoney || 0, c.m.bestMoney || 0);
+      if (c.m.daily && c.m.daily.last > (M.daily.last || '')) M.daily = c.m.daily;
+      // забег: берём более свежий
+      const localT = S.lastSeen || 0, cloudT = c.t || 0;
+      if (cloudT > localT + 5000 && c.s.v === 1){
+        S = Object.assign(newRun(), c.s);
+        if (!S.ups) S.ups = {};
+        if (!Array.isArray(S.seenEvents)) S.seenEvents = [];
+        S.startedAt = Date.now() - (S.playedMs || 0);
+        recalc(); upSig = '';
+        buildUpgrades(); buildAchs(); buildEndings(); refreshTop();
+        if (S.ended) showEnding(S.ended); else { EL.endOv.classList.add('hide'); endingView = null; }
+        toast('☁️ Прогресс подтянут из ВК');
+      } else {
+        buildAchs(); buildEndings();
+      }
+      saveGame();
+    }).catch(() => {});
+  },
+
+  /* ---------- ежедневный бонус ---------- */
+  _mskDay(offsetDays){
+    const d = new Date(Date.now() + 3 * 3600 * 1000 + (offsetDays || 0) * 86400000);
+    return d.toISOString().slice(0, 10);
+  },
+  dailyDue(){ return !!S && !S.ended && (M.daily.last || '') !== Vk._mskDay(0); },
+  dailyShow(){
+    const today = Vk._mskDay(0);
+    const streak = (M.daily.last === Vk._mskDay(-1)) ? Math.min((M.daily.streak || 0) + 1, 7) : 1;
+    const gain = Math.max(250 * streak, Math.floor(perSec() * 300 * streak));
+    M.daily = { last: today, streak: streak };
+    saveGame();
+    openModal({
+      title:'🎁 Ежедневный бонус',
+      sub:'День подряд: ' + streak + ' из 7',
+      text:'С возвращением! Держи <b>' + money(gain) + '</b>. Чем дольше заходишь без пропусков — тем щедрее подарок (до 7 дней).',
+      buttons:[{ label:'Забрать ' + money(gain), fn: () => { earn(gain); refreshTop(); refreshUpgrades(); saveGame(); closeModal(); toast('🎁 +' + money(gain)); } }]
+    });
+  },
+  dailyPoll(){
+    if (!gameReady || modalOpen || !Vk.dailyDue()) return;
+    Vk.dailyShow();
+  },
+
+  submitScore(total, endingKey){ Vk.flush(true); }
 };
 
 /* =========================================================================
@@ -2551,6 +2726,7 @@ function applyOffline(silent){
    ЗАПУСК
    ========================================================================= */
 function init(){
+  Vk.detect();
   loadGame();
   recalc();
 
@@ -2595,6 +2771,10 @@ function init(){
 
   Ya.init();
   Vk.init();
+  Vk.load();
+  setInterval(() => Vk.dailyPoll(), 3000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) Vk.flush(); });
+  window.addEventListener('pagehide', () => Vk.flush());
 
   // рендер стартует только когда спрайты (20 персонажей + 9 фонов) готовы —
   // до этого на месте сцены крутится индикатор загрузки
